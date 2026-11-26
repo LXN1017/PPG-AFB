@@ -1,0 +1,15 @@
+transition,relative_hour,events,sampled_at_hour,new_state_sampled_by_hour_before_reversal
+AF to non-AF,-3,295,159,
+AF to non-AF,-2,295,205,
+AF to non-AF,-1,295,213,
+AF to non-AF,0,295,232,232
+AF to non-AF,1,295,27,252
+AF to non-AF,2,295,33,258
+AF to non-AF,3,295,97,265
+non-AF to AF,-3,296,122,
+non-AF to AF,-2,296,71,
+non-AF to AF,-1,296,68,
+non-AF to AF,0,296,110,110
+non-AF to AF,1,296,181,167
+non-AF to AF,2,296,193,196
+non-AF to AF,3,296,197,205

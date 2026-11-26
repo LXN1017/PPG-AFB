@@ -1,0 +1,60 @@
+{
+  "split": "Reuse supplied test fold; next cyclic fold validation; remaining three folds training",
+  "fold_seeds": [
+    42,
+    43,
+    44,
+    45,
+    46
+  ],
+  "epochs": 200,
+  "early_stop_patience": 20,
+  "batch_size": 32,
+  "optimizer": "AdamW",
+  "learning_rate": 0.0002,
+  "weight_decay": 0.0001,
+  "clip_norm": 1.0,
+  "warmup_epochs": 10,
+  "lr_schedule": "linear warmup then cosine to zero",
+  "encoder_layers": 6,
+  "attention_heads": 8,
+  "d_model": 64,
+  "feedforward_dim": 256,
+  "dropout": 0.1,
+  "positional_encoding": "fixed sinusoidal",
+  "pooling": "final position",
+  "activation": "ReLU",
+  "output": "sigmoid",
+  "loss": "training-stratum-weighted MSE; kappa=Ntrain/(3*nstratum)",
+  "missing_embedding": "learned independently of AF and non-AF; initialized to mean of full-model state embeddings at start of joint training",
+  "policy": "nonnegative softplus weights, first time fixed on; soft training history and inputs; hard p>=0.5 evaluation",
+  "policy_initial_values": {
+    "bias": -0.6,
+    "w_HATCH": 0.6,
+    "w_history": 0.6,
+    "w_gap": 4.0
+  },
+  "gamma_candidates": [
+    0.9,
+    0.97
+  ],
+  "lambda_candidates": [
+    0.001,
+    0.01,
+    0.1
+  ],
+  "adaptive_validation_score": "unweighted hard-replay MSE + 0.01 * mean(binary_mask)",
+  "selection_cost_weight": 0.01,
+  "unspecified_manuscript_choices": [
+    "d_model=64",
+    "feedforward_dim=256",
+    "dropout=0.1",
+    "sinusoidal position encoding",
+    "10 warmup epochs",
+    "policy initialization",
+    "gamma/lambda grids",
+    "common validation cost weight=0.01"
+  ],
+  "bootstrap_replicates": 10000,
+  "statistics_seed": 20261109
+}

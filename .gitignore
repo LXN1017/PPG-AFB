@@ -1,0 +1,6 @@
+run/
+__pycache__/
+*.pt
+*.h5
+*.npz
+input.json
