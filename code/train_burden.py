@@ -32,7 +32,7 @@ class Burden(nn.Module):
         freq=torch.exp(torch.arange(0,d,2).float()*(-math.log(10000.)/d))
         pe=torch.zeros(72,d);pe[:,0::2]=torch.sin(pos*freq);pe[:,1::2]=torch.cos(pos*freq)
         self.register_buffer('positions',pe)
-        self.blocks=nn.ModuleList([nn.TransformerEncoderLayer(d,8,cfg['feedforward_dim'],cfg['dropout'],batch_first=True,activation='relu') for _ in range(6)])
+        self.blocks=nn.ModuleList([nn.TransformerEncoderLayer(d,cfg['attention_heads'],cfg['feedforward_dim'],cfg['dropout'],batch_first=True,activation='relu') for _ in range(cfg['encoder_layers'])])
         self.reg=nn.Linear(d,1)
     def forward(self,x,mask):
         e=self.states(x)

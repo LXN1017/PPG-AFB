@@ -1,0 +1,8 @@
+Condition,Configuration,Snapshots,MAE [95% CI],RMSE [95% CI],WAPE (%),PCC,EGR
+Natural sampling and full-sampling reference,Full sampling,72.00,"0.0348 [0.0295, 0.0405]","0.0464 [0.0398, 0.0528]",29.35,0.878,–
+Natural sampling and full-sampling reference,Personalized sampling (8 heads),24.85 ± 9.44,"0.0406 [0.0347, 0.0468]","0.0528 [0.0457, 0.0597]",34.21,0.841,3.96
+Natural sampling and full-sampling reference,Personalized sampling (1 head),25.60 ± 2.84,"0.0518 [0.0449, 0.0593]","0.0652 [0.0559, 0.0744]",43.64,0.743,2.25
+Natural sampling and full-sampling reference,Static factors only,34.89 ± 13.46,"0.0917 [0.0824, 0.1011]","0.1057 [0.0966, 0.1150]",77.33,0.586,0.32
+Natural sampling and full-sampling reference,Dynamic factors only,45.36 ± 27.68,"0.0771 [0.0660, 0.0885]","0.0997 [0.0880, 0.1110]",65.02,0.735,0.30
+Single-factor policies matched to 24.85 measurements per participant on average,Static factors only,24.85 ± 10.16,"0.1138 [0.1036, 0.1237]","0.1271 [0.1176, 0.1362]",95.96,0.497,0.29
+Single-factor policies matched to 24.85 measurements per participant on average,Dynamic factors only,24.85 ± 20.89,"0.0995 [0.0885, 0.1108]","0.1175 [0.1068, 0.1277]",83.90,0.703,0.35

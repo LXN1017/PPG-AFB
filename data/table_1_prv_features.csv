@@ -1,0 +1,12 @@
+Domain,Feature,Definition and parameters
+Time domain,RMSSD,"Root mean square of successive PPI differences (ms) [28, 29, 30]."
+Time domain,SDSD,"Standard deviation of successive PPI differences (ms) [28, 29]."
+Time domain,pNN50,"Fraction of adjacent PPI pairs differing by more than 50 ms in absolute value [28, 29]."
+Time domain,SDNN,"Standard deviation of valid PPIs (ms) [28, 29]."
+Frequency domain,LF,"Power in the 0.04–0.15 Hz band of the Lomb–Scargle spectrum of irregularly timed PPIs [28, 31]."
+Frequency domain,HF,"Power in the 0.15–0.40 Hz band of the same spectrum [28, 31]."
+Frequency domain,LF/HF,"Ratio of low-frequency to high-frequency power [28, 29]."
+Nonlinear measures,SampEn,"Sample entropy with template length m=2 and tolerance 0.2×SDNN. Matching uses the maximum absolute component difference and excludes self-matches [32, 30]."
+Nonlinear measures,ShannonEn,"Entropy of the PPI histogram with 50-ms bins, computed using the natural logarithm [33, 30]."
+Nonlinear measures,SD1,"Standard deviation perpendicular to the identity line in the Poincaré plot of successive PPIs (ms) [34, 29]."
+Nonlinear measures,SD2,"Standard deviation along the identity line in the same plot (ms) [34, 29]."

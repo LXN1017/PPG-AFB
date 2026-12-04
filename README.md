@@ -1,19 +1,59 @@
 # PPG-AFB
 
-Supporting materials for *PPG-AFB: Resource-Efficient Atrial Fibrillation Burden Estimation from Intermittent Photoplethysmography Snapshots*.
+Companion code and aggregate results for *PPG-AFB: Resource-Efficient Atrial Fibrillation Burden Estimation from Intermittent Photoplethysmography Snapshots*.
 
-## Aggregate data
+## Manuscript tables
 
-The six numbered CSV files in `data/` transcribe the reported manuscript tables. Snapshot classification and 72-hour burden regression are separate tasks. MAE and RMSE in the burden tables use a 0–1 scale. Asterisks in Table IV mark models whose WAPE and CCC were estimated from assumed reference and prediction moments. The manuscript also describes single-factor WAPE in Table V as approximate. Table I reports five-fold macro-averages and distinguishes remote LLM response time from local inference time.
+The seven numbered CSVs in [data](data/) follow the revised manuscript. They are transcriptions of reported values. Counts, confidence limits and adjusted p values have the precision displayed in the paper. The files are not independent re-estimates from raw observations.
 
-`data/rhythm_transitions.csv` contains event counts for Figure 8(b,c). Divide the sampled or observed count by the event count in the same row. The unit is a transition, and an individual can contribute multiple transitions. These values describe an offline replay. The figure's source schedule incorporates six added AF-positive snapshots, six added measurements in the following hours and six compensating removals elsewhere.
+| Table | Contents |
+|---|---|
+| [I](data/table_1_prv_features.csv) | Eleven PRV features and extraction parameters; bracketed citations use the manuscript numbering |
+| [II](data/table_2_snapshot_methods.csv) | Five-fold macro-averaged snapshot classification, latency and six Holm comparisons with FCN |
+| [III](data/table_3_quality_ablation.csv) | Ablation of the kurtosis score, skewness score and harmonic concentration |
+| [IV](data/table_4_external_classification.csv) | Four train/test cohort combinations; the MIMIC-IV internal row repeats the FCN result in Table II |
+| [V](data/table_5_full_sampling_models.csv) | Full-sampling regression models, eight comparisons with the eight-head encoder with positional encoding |
+| [VI](data/table_6_sampling_ablation.csv) | Natural sampling, head-count comparison and matched-count single-factor ablations |
+| [VII](data/table_7_matched_schedules.csv) | Personalized, uniform and random schedules at the same mean count; two comparisons with personalized sampling |
 
-## Code and inputs
+For Table II, the model names reflect the revised manuscript; the public files do not contain the original web inference logs. Local classifier inference and remote web response times use different measurement settings. Numerical agreement between tables does not establish identical run provenance. For Table V, the earlier repository release identified WAPE and CCC for several neural baselines as estimates from assumed moments. Row-level predictions verifying these entries are unavailable here. The without-PE baseline and parameter count come from the original comparison. The head-count comparison uses replay targets reconstructed from a seeded plotting script, as documented in the manuscript. For Table VI, single-factor WAPE is approximate. The reported eight-head main-analysis count is 24.85 ± 9.44; the corresponding head-count replay had 24.85 ± 2.82. Those masks and runs are not interchangeable.
 
-- **Signal quality.** In MATLAB, add `code/` to the path and call `quality_window(raw)` with one 30-second, 200 Hz PPG vector oriented with positive systolic peaks. The function returns the filtered waveform, coverage, normalized components, combined SQI and acceptance flag. It uses the Signal Processing and Statistics and Machine Learning toolboxes.
-- **Burden estimation.** `code/train_burden.py` supplies a reference full-sequence Transformer training and personalized-policy fine-tuning pipeline from the project's earlier implementation. It uses NumPy and PyTorch with CPU support. Set `AF_INPUT_JSON` to a local JSON file with aligned arrays: `ids` (record identifiers), `x` (72 binary snapshots per record), `y` (reference burden from 0 to 1), `hatch` (integer score 0–7), and `fold` (participant-independent integers 1–5). Run `python code/train_burden.py`. Training, validation and test partitions rotate across five folds. The associated reference configuration is in `code/config.json`. Use a fresh local output directory via `AF_RERUN_OUTPUT` for each dataset and configuration because the script resumes saved checkpoints. This earlier training implementation has not been verified to reproduce the manuscript's final model weights or reported performance.
-- **Rhythm-transition analysis.** Run `python code/rhythm_summary.py hourly.csv summary.csv` using a local CSV with columns `id,hour,af,selected`, one row per participant-hour. Hours range from 1 to 72 and the last two columns are binary. The event window excludes the mandatory first measurement. Only aggregates are written.
+## Reproduction materials
 
-## Availability
+| Reviewer request | Public material and scope |
+|---|---|
+| Preprocessing and SQI | [MATLAB function](code/quality_window.m). Supply one finite, systolic-up, 30-s PPG vector at 200 Hz (6,000 samples). Outputs include filtered PPG, pulse peaks, cycle coverage, component scores, SQI and pass/fail. Requires Signal Processing and Statistics and Machine Learning toolboxes. The Pulsewatch calibration search and fitted snapshot FCNs are outside this release. |
+| Sampling algorithm and burden training | [Reference implementation](code/train_burden.py) and [settings](code/config.json). Six encoder layers, eight heads of dimension 16, total width 128, feed-forward width 512, fixed sinusoidal encoding and final-position readout. The first measurement is mandatory. Training uses continuous sampling weights; replay thresholds at 0.5 using only prior selected observations. This implementation follows the manuscript equations. A run linking these weights and masks to the main result has not been verified. |
+| Random seeds | Test folds 1–5 use seeds 42–46; joint training uses the fold seed plus 1,000, shared by candidate settings. The paper reports seed 42 for fold assignment. The training script consumes the supplied assignment. |
+| Patient-level fold assignments, predictions and masks | Outside the public release. Per-fold training also requires aligned hourly snapshots, HATCH scores and reference burdens. |
+| Model checkpoints | The training script writes checkpoints for new runs. No final checkpoints linked to the published clinical analysis are available here. |
+| Statistical scripts | [Paired metrics and tests](code/paired_statistics.py), [matched-schedule errors](code/schedule_errors.py), and [rhythm transition analysis](code/rhythm_summary.py). The first two are reference reanalysis tools; the Holm columns above remain author-reported. |
 
-This release contains aggregate results and the code listed above. Participant-level recordings, original Holter annotations, sampling masks, fold assignments, per-participant predictions and trained checkpoints are outside this public release. The aggregate tables alone do not permit independent reconstruction of the original training or patient-level statistical tests. Access to the external MIMIC-IV Waveform Database is administered by [PhysioNet](https://physionet.org/content/mimic4wdb/0.1.0/).
+### Run burden training
+
+Use Python, NumPy and PyTorch (with batch-first Transformer layers and weights_only support). Set AF_INPUT_JSON to a local JSON file with aligned arrays: ids (unique participant IDs), x (72 binary snapshots per participant), y (reference burden, 0–1), hatch (integer 0–7), and fold (held-out fold 1–5). Use an empty AF_RERUN_OUTPUT directory for a new input or architecture. The next cyclic fold is the validation set; the other three are training folds. Run:
+
+    python code/train_burden.py
+
+The output directory contains local checkpoints, fold choices, participant predictions and hourly decision traces. The published aggregate CSVs are not inputs to this training command.
+
+### Check the reported transition percentages
+
+    python code/check_transitions.py
+    python code/rhythm_summary.py hourly.csv transition_counts.csv
+
+The first command needs only the released event counts. It reproduces the before/after sampling proportions in Figure 8(b) using hours −3 to −1 and +1 to +3, and the observed-state proportions by hour +3 in Figure 8(c). The second requires local rows id,hour,af,selected for every participant-hour. The source schedule for the figure was previously documented as incorporating six added AF-positive snapshots, six follow-up measurements and six compensating removals. Aggregate event counts alone cannot reconstruct that schedule or establish which time points the original fitted policy would have selected. With fixed risk and zero observed AF history, the threshold replay above resets the gap after each measurement and yields a fixed interval within that participant.
+
+### Check held-out predictions
+
+The following commands accept private input tables and print only summary statistics. Substitute actual prediction-column names for the examples.
+
+    python code/paired_statistics.py burden burden.csv eight_head linear mlp
+    python code/paired_statistics.py snapshot snapshot.csv fcn svm rf
+    python code/schedule_errors.py schedules.csv
+
+Burden CSV: one row per participant, with id, label (0–1), and one prediction column per model. The output includes MAE and RMSE with paired participant-bootstrap percentile intervals (10,000 resamples), WAPE, PCC, CCC, calibration of reference on prediction, mean bias and 95% limits of agreement (prediction minus reference). Snapshot CSV: id, segment, fold, label and binary predictions for the same segments from every model. Metrics use five-fold macro-averaging. Accuracy comparisons swap predictions at participant level while preserving fold weights. Both tasks use two-sided sign flips (50,000 draws, plus-one correction). Holm correction is applied once to all comparators passed in one invocation. To check a complete table, pass the entire family (six for Table II or eight for Table V).
+
+Schedule CSV: id,strategy,repeat,count,label,prediction. Supply full, personalized and uniform once per participant (repeat=1), and random for repeats 1 through 100. Absolute and squared errors are averaged within each participant over repetitions before cohort summaries and the two paired tests. EGR uses full sampling as the reference. Statistical checks default to seed 42 and accept --seed. These commands require original paired inputs; the printed values in the manuscript cannot recover the underlying pairs.
+
+External resources: [MIMIC-IV Waveform Database v0.1.0](https://physionet.org/content/mimic4wdb/0.1.0/) and [Pulsewatch](https://www.synapse.org/Synapse:syn23565056).
