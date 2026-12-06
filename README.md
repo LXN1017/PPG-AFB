@@ -31,6 +31,10 @@ For Table II, the model names reflect the revised manuscript; the public files d
 
 ### Snapshot detection
 
+Table IV uses 574 MIMIC-IV test segments (162 AF, 412 NSR) and 8,640 hourly wristband segments (1,251 AF, 7,389 NSR). On the wristband cohort, the MIMIC-IV-trained detector called 1,245 segments AF (1,165 true positives and 80 false positives). The wristband-trained detector called 1,285 segments AF (1,180 true positives and 105 false positives).
+
+Run `python code/check_table_iv.py` to recalculate accuracy, sensitivity, and specificity from the published confusion counts for all four train/test combinations and cross-check the MIMIC-IV internal result against Table II.
+
 The reference pipeline uses MATLAB for preprocessing and Python (NumPy 2+, SciPy, and PyTorch 2.6+ CPU) for feature extraction and training. For each 30-second 200-Hz recording, call `export_snapshot_ppi(raw)` in MATLAB with the code folder on the path. Append the recording metadata to the returned intervals. Combine accepted records into a CSV with the columns `id,segment,fold,label,interval_index,time_s,ppi_ms`. Specify fold numbers 1–5 at participant level and binary ECG labels (AF = 1). The interval index and elapsed time preserve gaps between valid runs.
 
 ```sh
