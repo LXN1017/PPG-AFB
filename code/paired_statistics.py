@@ -49,10 +49,10 @@ def regression(y, pred, draws):
                 bias=bias, limits_of_agreement=[bias - spread, bias + spread])
 
 
-def classification(y, pred, folds):
+def classification(y, pred, folds, average="pooled"):
     metrics = []
-    for fold in np.unique(folds):
-        selected = folds == fold
+    partitions = [slice(None)] if average == "pooled" else [folds == f for f in np.unique(folds)]
+    for selected in partitions:
         a, b = y[selected], pred[selected]
         tp, tn = np.sum((a == 1) & (b == 1)), np.sum((a == 0) & (b == 0))
         metrics.append([ratio(tp, np.sum(a == 1)), ratio(tn, np.sum(a == 0)),
@@ -61,7 +61,7 @@ def classification(y, pred, folds):
             for k, v in zip(("SEN_pct", "SPE_pct", "PPV_pct", "NPV_pct", "ACC_pct"), zip(*metrics))}
 
 
-def evaluate(path, task, reference, comparators, seed):
+def evaluate(path, task, reference, comparators, seed, average="pooled"):
     with path.open(encoding="utf-8-sig", newline="") as stream:
         rows = list(csv.DictReader(stream))
     ids = [r["id"] for r in rows]
@@ -97,13 +97,21 @@ def evaluate(path, task, reference, comparators, seed):
         _, fold_idx, fold_sizes = np.unique(folds, return_inverse=True, return_counts=True)
         for k in models:
             pred = arrays[k]
-            summary[k] = classification(y, pred, folds)
-            weights = (pred == y) / (len(fold_sizes) * fold_sizes[fold_idx])
+            summary[k] = classification(y, pred, folds, average)
+            divisor = len(y) if average == "pooled" else len(fold_sizes) * fold_sizes[fold_idx]
+            weights = (pred == y) / divisor
             contributions[k] = np.bincount(patient, weights=weights, minlength=len(people))
     raw = [sign_flip(contributions[k] - contributions[reference], rng) for k in comparators]
     comparisons = {k: {"raw_p": p, "Holm_p": h} for k, p, h in zip(comparators, raw, holm(raw))}
-    return dict(participants=len(people), rows=len(rows), seed=seed, reference=reference,
-                results=summary, comparisons=comparisons)
+    report = dict(participants=len(people), rows=len(rows), seed=seed, reference=reference,
+                  results=summary, comparisons=comparisons)
+    if task == "snapshot":
+        report["average"] = average
+        for k in models:
+            pred = arrays[k]
+            report["results"][k]["pooled_counts"] = {name: int(np.sum((y == label) & (pred == decision)))
+                for name, label, decision in [("TP",1,1), ("FN",1,0), ("FP",0,1), ("TN",0,0)]}
+    return report
 
 
 if __name__ == "__main__":
@@ -113,7 +121,9 @@ if __name__ == "__main__":
     parser.add_argument("reference")
     parser.add_argument("comparators", nargs="+")
     parser.add_argument("--seed", type=int, default=42)
+    parser.add_argument("--average", choices=["pooled", "fold-macro"], default="pooled",
+                        help="Snapshot metrics and participant-paired accuracy contrast (Table II: pooled; III: fold-macro).")
     args = parser.parse_args()
-    print(json.dumps(evaluate(args.csv, args.task, args.reference, args.comparators, args.seed),
+    print(json.dumps(evaluate(args.csv, args.task, args.reference, args.comparators, args.seed, args.average),
                      indent=2, allow_nan=False))
 

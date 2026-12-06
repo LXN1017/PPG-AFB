@@ -9,7 +9,7 @@ The seven numbered CSVs in [data](data/) follow the revised manuscript. They are
 | Table | Contents |
 |---|---|
 | [I](data/table_1_prv_features.csv) | Eleven PRV features and extraction parameters; bracketed citations use the manuscript numbering |
-| [II](data/table_2_snapshot_methods.csv) | Five-fold macro-averaged snapshot classification, latency and six Holm comparisons with FCN |
+| [II](data/table_2_snapshot_methods.csv) | Pooled counts and metrics over 574 held-out segments, latency and six Holm comparisons with FCN |
 | [III](data/table_3_quality_ablation.csv) | Ablation of the kurtosis score, skewness score and harmonic concentration |
 | [IV](data/table_4_external_classification.csv) | Four train/test cohort combinations; the MIMIC-IV internal row repeats the FCN result in Table II |
 | [V](data/table_5_full_sampling_models.csv) | Full-sampling regression models, eight comparisons with the eight-head encoder with positional encoding |
@@ -22,12 +22,29 @@ For Table II, the model names reflect the revised manuscript; the public files d
 
 | Reviewer request | Public material and scope |
 |---|---|
-| Preprocessing and SQI | [MATLAB function](code/quality_window.m). Supply one finite, systolic-up, 30-s PPG vector at 200 Hz (6,000 samples). Outputs include filtered PPG, pulse peaks, cycle coverage, component scores, SQI and pass/fail. Requires Signal Processing and Statistics and Machine Learning toolboxes. The Pulsewatch calibration search and fitted snapshot FCNs are outside this release. |
+| Preprocessing and SQI | [MATLAB function](code/quality_window.m). Supply one finite, systolic-up, 30-s PPG vector at 200 Hz (6,000 samples). Outputs include filtered PPG, pulse peaks, cycle coverage, component scores, SQI and pass/fail. Requires Signal Processing and Statistics and Machine Learning toolboxes. The Pulsewatch calibration search and original clinical snapshot checkpoints are outside this release. The snapshot pipeline below starts from accepted pulse intervals. |
 | Sampling algorithm and burden training | [Reference implementation](code/train_burden.py) and [settings](code/config.json). Six encoder layers, eight heads of dimension 16, total width 128, feed-forward width 512, fixed sinusoidal encoding and final-position readout. The first measurement is mandatory. Training uses continuous sampling weights; replay thresholds at 0.5 using only prior selected observations. This implementation follows the manuscript equations. A run linking these weights and masks to the main result has not been verified. |
 | Random seeds | Test folds 1–5 use seeds 42–46; joint training uses the fold seed plus 1,000, shared by candidate settings. The paper reports seed 42 for fold assignment. The training script consumes the supplied assignment. |
-| Patient-level fold assignments, predictions and masks | Outside the public release. Per-fold training also requires aligned hourly snapshots, HATCH scores and reference burdens. |
-| Model checkpoints | The training script writes checkpoints for new runs. No final checkpoints linked to the published clinical analysis are available here. |
+| Folds, predictions and masks | [Archived burden inputs, held-out outputs and workbook masks](data/burden_replay/README.md) are available under release-specific IDs. Original clinical snapshot folds and participant-paired classification outputs are unavailable here. |
+| Model checkpoints | The training script writes checkpoints for new runs. Five [full-sampling replay state dictionaries](models/full_sampling/) reproduce the Table V main point estimates on the reconstruction archive. The [provenance and replay guide](data/burden_replay/README.md) describes their origin. Personalized checkpoints are excluded. |
 | Statistical scripts | [Paired metrics and tests](code/paired_statistics.py), [matched-schedule errors](code/schedule_errors.py), and [rhythm transition analysis](code/rhythm_summary.py). The first two are reference reanalysis tools; the Holm columns above remain author-reported. |
+
+### Snapshot detection
+
+The reference pipeline uses MATLAB for preprocessing and Python (NumPy 2+, SciPy, and PyTorch 2.6+ CPU) for feature extraction and training. For each 30-second 200-Hz recording, call `export_snapshot_ppi(raw)` in MATLAB with the code folder on the path. Append the recording metadata to the returned intervals. Combine accepted records into a CSV with the columns `id,segment,fold,label,interval_index,time_s,ppi_ms`. Specify fold numbers 1–5 at participant level and binary ECG labels (AF = 1). The interval index and elapsed time preserve gaps between valid runs.
+
+```sh
+python code/snapshot_features.py intervals.csv features.csv
+python code/snapshot.py train features.csv snapshot_models held_out.csv
+python code/snapshot.py replay-oof features.csv snapshot_models replayed.csv
+python code/snapshot.py ensemble external_features.csv snapshot_models external_predictions.csv
+```
+
+The FCN has 11 inputs, ReLU layers of 64 and 32 units, and a sigmoid AF probability. Each round fits preprocessing on its three training folds, uses the next cyclic fold for validation and the designated fold for testing. The five-model ensemble averages probabilities for an external cohort. Short-series features that are undefined in the reference implementation are imputed with training-fold medians. Spectral features integrate the unnormalized, mean-centered Lomb–Scargle periodogram on a 0.001-Hz grid. These are explicit choices in this reference implementation. Published aggregate confusion counts do not contain the original segment-level predictions.
+
+### Replay archived full sampling
+
+See the [inputs, outputs, provenance and commands](data/burden_replay/README.md). For an importable version of the current manuscript policy and encoder, use [burden_architecture.py](code/burden_architecture.py).
 
 ### Run burden training
 
@@ -52,7 +69,7 @@ The following commands accept private input tables and print only summary statis
     python code/paired_statistics.py snapshot snapshot.csv fcn svm rf
     python code/schedule_errors.py schedules.csv
 
-Burden CSV: one row per participant, with id, label (0–1), and one prediction column per model. The output includes MAE and RMSE with paired participant-bootstrap percentile intervals (10,000 resamples), WAPE, PCC, CCC, calibration of reference on prediction, mean bias and 95% limits of agreement (prediction minus reference). Snapshot CSV: id, segment, fold, label and binary predictions for the same segments from every model. Metrics use five-fold macro-averaging. Accuracy comparisons swap predictions at participant level while preserving fold weights. Both tasks use two-sided sign flips (50,000 draws, plus-one correction). Holm correction is applied once to all comparators passed in one invocation. To check a complete table, pass the entire family (six for Table II or eight for Table V).
+Burden CSV: one row per participant, with id, label (0–1), and one prediction column per model. The output includes MAE and RMSE with paired participant-bootstrap percentile intervals (10,000 resamples), WAPE, PCC, CCC, calibration of reference on prediction, mean bias and 95% limits of agreement (prediction minus reference). Snapshot CSV: id, segment, fold, label and binary predictions for the same segments from every model. For Table II, snapshot metrics pool all held-out segments and paired accuracy contrasts weight each segment equally while swapping at participant level. Use --average fold-macro for the equal-fold summary used in Table III. Both tasks use two-sided sign flips (50,000 draws, plus-one correction). Holm correction is applied once to all comparators passed in one invocation. To check a complete table, pass the entire family (six for Table II or eight for Table V).
 
 Schedule CSV: id,strategy,repeat,count,label,prediction. Supply full, personalized and uniform once per participant (repeat=1), and random for repeats 1 through 100. Absolute and squared errors are averaged within each participant over repetitions before cohort summaries and the two paired tests. EGR uses full sampling as the reference. Statistical checks default to seed 42 and accept --seed. These commands require original paired inputs; the printed values in the manuscript cannot recover the underlying pairs.
 
