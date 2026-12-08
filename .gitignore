@@ -4,3 +4,4 @@ __pycache__/
 *.h5
 *.npz
 input.json
+!/full_sampling/weights/fold_*.pt

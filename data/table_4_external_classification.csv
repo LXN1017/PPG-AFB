@@ -1,5 +1,0 @@
-Training dataset,Testing dataset,AF,NSR,TP,FN,FP,TN,ACC (%),SEN (%),SPE (%)
-MIMIC-IV,MIMIC-IV,162,412,154,8,13,399,96.34,95.06,96.84
-MIMIC-IV,Clinical Wristband,1251,7389,1165,86,80,7309,98.08,93.13,98.92
-Clinical Wristband,MIMIC-IV,162,412,136,26,52,360,86.41,83.95,87.38
-Clinical Wristband,Clinical Wristband,1251,7389,1180,71,105,7284,97.96,94.32,98.58

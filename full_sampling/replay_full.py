@@ -7,7 +7,7 @@ import numpy as np
 import torch
 from torch import nn
 
-ROOT = Path(__file__).resolve().parents[1]
+ROOT = Path(__file__).resolve().parent
 
 
 class FullEncoder(nn.Module):
@@ -55,7 +55,7 @@ def replay(path, weights):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("csv", type=Path)
-    parser.add_argument("--weights", type=Path, default=ROOT / "models/full_sampling")
+    parser.add_argument("--weights", type=Path, default=ROOT / "weights")
     args = parser.parse_args()
     torch.set_num_threads(2)
     replay(args.csv, args.weights)

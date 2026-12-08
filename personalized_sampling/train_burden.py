@@ -11,7 +11,7 @@ torch.set_num_interop_threads(1)
 ROOT = Path(__file__).resolve().parents[1]
 OUT = Path(os.environ.get('AF_RERUN_OUTPUT', str(ROOT / 'run')))
 OUT.mkdir(parents=True, exist_ok=True)
-cfg = json.loads((ROOT / 'code' / 'config.json').read_text(encoding='utf-8'))
+cfg = json.loads(Path(__file__).with_name('config.json').read_text(encoding='utf-8'))
 data = json.loads(Path(os.environ['AF_INPUT_JSON']).read_text(encoding='utf-8'))
 X=torch.tensor(data['x'],dtype=torch.long)
 Y=torch.tensor(data['y'],dtype=torch.float32)
