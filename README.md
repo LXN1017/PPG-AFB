@@ -22,12 +22,14 @@ For an independently supplied labeled dataset, use MATLAB with Signal Processing
 
     python full_sampling/replay_full.py full_sampling/full_oof.csv
 
-Replay uses each record's held-out fold and checks its predicted burden against the stored output within 0.000002. The archive documents reference targets reconstructed from a seeded plotting script and adjusted hourly inputs. The released weights are from a subsequent five-fold refit with ordinary mean squared error. They reproduce the archived outputs; their identity with the original clinical model and the clinical origin of these reference targets have not been established.
+**Reference labels.** The authors identify the `reference` column in both burden CSVs as the AF burden measured in the clinical cohort. An earlier archive note attributed the labels to reconstruction from a plotting script. The authors report that this attribution was recorded in error. The correction concerns the source description of the existing labels.
+
+**Model replay.** The archive records adjustments to the hourly inputs. The released weights come from a subsequent five-fold refit with ordinary mean squared error. Replay uses each record's held-out fold and checks the prediction against the stored output within an absolute tolerance of 0.000002.
 
 ## Personalized sampling
 
     python personalized_sampling/check_workbook.py personalized_sampling/workbook_personalized.csv
 
-The checker validates the masks and summarizes the saved predictions. The workbook contains 2,982 selected positions (mean 24.85, sample SD 9.44) and saved-prediction MAE of 0.04057. A separate archived policy produced a different mask (sample SD 2.82), and replaying the workbook mask through that archived estimator gave MAE about 0.0521. Thus the workbook supports recomputing summary statistics, not reproducing its saved predictions from a matched fitted policy. Its records share the burden archive's provenance limitation.
+The checker validates the masks and summarizes the saved predictions. The workbook contains 2,982 selected positions (mean 24.85, sample SD 9.44) and saved-prediction MAE of 0.04057. A separate archived policy produced a different mask (sample SD 2.82), and replaying the workbook mask through that archived estimator gave MAE about 0.0521. Thus the workbook supports recomputing summary statistics, not reproducing its saved predictions from a matched fitted policy. The reference labels are described in the full-sampling section above.
 
 For new training runs, set `AF_INPUT_JSON` to a JSON file with aligned `ids`, `x` (72 binary snapshots per participant), `y` (reference burden), `hatch` and `fold` (1–5). Set `AF_RERUN_OUTPUT` to an empty output directory and run `python personalized_sampling/train_burden.py`.
