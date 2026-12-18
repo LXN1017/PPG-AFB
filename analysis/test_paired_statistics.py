@@ -1,7 +1,6 @@
 """Small algebraic checks. No clinical files, identifiers or saved study estimates."""
 import json
-from pathlib import Path
-import tempfile
+from io import StringIO
 import unittest
 
 import numpy as np
@@ -19,10 +18,9 @@ class FixedSigns:
 
 class Checks(unittest.TestCase):
     def analyze(self, text, task, *args):
-        with tempfile.TemporaryDirectory() as folder:
-            path = Path(folder) / "fixture.csv"
-            path.write_text(text, encoding="utf-8")
-            opts = parser().parse_args([task, str(path), *args])
+        opts = parser().parse_args([task, "-", *args])
+        with StringIO(text, newline="") as source:
+            opts.csv = source
             return json.loads(json.dumps(evaluate(opts), allow_nan=False))
 
     def test_holm(self):

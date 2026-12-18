@@ -7,6 +7,7 @@ See README.md for CSV schemas, estimands and numerical conventions.
 import argparse
 import csv
 import json
+from contextlib import nullcontext
 from pathlib import Path
 
 import numpy as np
@@ -20,7 +21,7 @@ EPS = 1e-14
 
 def stream(seed, index):
     """Keep the bootstrap, signs and optional subgroup streams independent."""
-    return np.random.Generator(np.random.PCG64(np.random.SeedSequence([seed, index])))
+    return np.random.default_rng(np.random.PCG64([seed, index]))
 
 
 def ratio(num, den):
@@ -63,7 +64,10 @@ def comparisons(scores, reference, alternatives, rng, draws=ASSIGNMENTS):
 
 
 def read_table(path, required):
-    with Path(path).open(encoding="utf-8-sig", newline="") as src:
+    """Read a CSV path or an open text stream owned by the caller."""
+    source = (nullcontext(path) if hasattr(path, "read")
+              else Path(path).open(encoding="utf-8-sig", newline=""))
+    with source as src:
         reader = csv.DictReader(src)
         columns = reader.fieldnames or []
         if len(columns) != len(set(columns)) or any(not k.strip() for k in columns):

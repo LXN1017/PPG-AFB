@@ -16,7 +16,8 @@ python -m unittest -v
 
 The command prints aggregate JSON. Use `--output path.json` to create a new file.
 Undefined quantities appear as JSON `null`. No participant identifiers appear
-in the report. The statistical tests use small mathematical examples. Release checks also verify the public CSV columns, fold alignment and the separation of the two cohorts.
+in the report. Unit tests check the formulas against known values. Release checks verify
+the CSV columns, fold alignment and distinct participant IDs across cohorts.
 
 ## Evaluate the released burden predictions
 
@@ -54,8 +55,7 @@ analysis you intend to run. The script cannot detect leakage during training.
 
 ## One comparison family per call
 
-The following commands illustrate column names for user-supplied files. Run
-each example only with the matching fields. Include all planned comparators
+Use the column names in your CSV file. Include all planned comparators
 for a family in one call. The `--family` option labels that call. Different
 calls never pool their p values. Supplying one method by itself gives descriptive
 results only.

@@ -8,4 +8,4 @@ The [fully connected network](../snapshot.py) maps 11 PRV features to a single l
 
 Each checkpoint contains the network weights, feature order, training-fold medians, means and scales, fold number and selected epoch.
 
-These weights come from independent training on [Charlton’s MIMIC PERform AF dataset](https://doi.org/10.5281/zenodo.6950488) ([ODbL](https://opendatacommons.org/licenses/odbl/1-0/)). The manuscript’s MIMIC-IV study used a different cohort.
+The FCNs were trained on [Charlton’s MIMIC PERform AF dataset](https://doi.org/10.5281/zenodo.6950488) ([ODbL](https://opendatacommons.org/licenses/odbl/1-0/)), a different cohort from the manuscript’s MIMIC-IV study.
