@@ -1,10 +1,10 @@
 # PPG-AFB
 
-Code for AF snapshot classification, AF burden estimation and personalized PPG sampling. The table lists the available study outputs and a separate FCN training run on the MIMIC PERform AF dataset.
+Code for AF snapshot classification, AF burden estimation and personalized PPG sampling.
 
 | Task | Available material | Scope |
 | --- | --- | --- |
-| AF snapshot classification | [Preprocessing, SQI, PRV features and FCN](snapshot/), [aggregate wristband counts](snapshot/table_iv_wristband.csv) | [Five FCN checkpoints](snapshot/mimic_perform_af/weights/) and [folds](snapshot/mimic_perform_af/folds.csv) come from an independent [MIMIC PERform AF training run](snapshot/mimic_perform_af/) using MIMIC-III waveforms. The original MIMIC-IV and wristband classification checkpoints and folds remain unavailable. |
+| AF snapshot classification | [Preprocessing and SQI](snapshot/), [wristband counts](snapshot/table_iv_wristband.csv), [FCN architecture](snapshot/mimic_perform_af/), [five checkpoints](snapshot/mimic_perform_af/weights/) and [folds](snapshot/mimic_perform_af/folds.csv) | The released FCNs were trained independently on a different cohort. The original study checkpoints and classification folds are unavailable. |
 | Full-sampling AF burden | [Participant folds and predictions](full_sampling/full_oof.csv), [five checkpoints](full_sampling/weights/), [replay](full_sampling/replay_full.py) | The checkpoints reproduce all 120 saved predictions with the adjusted hourly inputs used for that replay. |
 | Personalized sampling | [Participant folds, masks and predictions](personalized_sampling/workbook_personalized.csv), [policy](personalized_sampling/burden_architecture.py), [training](personalized_sampling/train_burden.py), [configuration](personalized_sampling/config.json) | The saved masks and predictions are available. The corresponding personalized checkpoints are unavailable in this release. |
 | Statistical analysis | [Paired tests, intervals, agreement, calibration and sampling efficiency](analysis/) | This implementation follows the manuscript methods. Running the original comparisons requires the corresponding held-out predictions and reference labels. |
@@ -21,7 +21,7 @@ python personalized_sampling/check_workbook.py
 python -m unittest discover -s analysis -v
 ```
 
-These commands check the released files without private inputs. See the [FCN training and replay instructions](snapshot/mimic_perform_af/) for the separate MIMIC PERform AF run.
+These commands check the released files without private inputs.
 
 ## Burden evaluation
 
