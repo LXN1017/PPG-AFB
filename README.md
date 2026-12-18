@@ -32,6 +32,6 @@ The replay uses the adjusted hourly inputs in [full_oof.csv](full_sampling/full_
 
     python personalized_sampling/check_workbook.py personalized_sampling/workbook_personalized.csv
 
-The checker validates the masks and summarizes the saved predictions. The workbook contains 2,982 selected positions (mean 24.85, sample SD 9.44) and saved-prediction MAE of 0.04057. A separate archived policy produced a different mask (sample SD 2.82), and replaying the workbook mask through that archived estimator gave MAE about 0.0521. Thus the workbook supports recomputing summary statistics, not reproducing its saved predictions from a matched fitted policy.
+The checker validates the masks and summarizes the saved predictions. The workbook contains 2,982 selected positions (mean 24.85, sample SD 9.44) and saved-prediction MAE of 0.04057. A separate archived policy produced a different mask, and replaying the workbook mask through that archived estimator gave MAE about 0.0521. Thus the workbook supports recomputing summary statistics, not reproducing its saved predictions from a matched fitted policy.
 
 For new training runs, set `AF_INPUT_JSON` to a JSON file with aligned `ids`, `x` (72 binary snapshots per participant), `y` (reference burden), `hatch` and `fold` (1–5). Set `AF_RERUN_OUTPUT` to an empty output directory and run `python personalized_sampling/train_burden.py`.
