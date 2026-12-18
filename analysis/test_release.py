@@ -34,13 +34,13 @@ class ReleaseTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             attach_release(rows[1:])
 
-    def test_example_is_separate(self):
-        example = public_rows("snapshot/example/folds.csv", ["id", "fold"])
-        ids = {r["id"] for r in example}
-        self.assertEqual(len(ids), len(example))
-        self.assertEqual(len(ids), 120)
-        self.assertTrue(all(x.startswith("EX") for x in ids))
-        self.assertEqual({r["fold"] for r in example}, set("12345"))
+    def test_perform_folds_are_separate(self):
+        perform = public_rows("snapshot/mimic_perform_af/folds.csv", ["id", "fold"])
+        ids = {r["id"] for r in perform}
+        self.assertEqual(len(ids), len(perform))
+        self.assertEqual(len(ids), 35)
+        self.assertTrue(all(x.startswith("MP") for x in ids))
+        self.assertEqual([sum(r["fold"] == k for r in perform) for k in "12345"], [7] * 5)
         released = public_rows("full_sampling/full_oof.csv", ["id", "fold", "full_prediction"])
         self.assertTrue(ids.isdisjoint(r["id"] for r in released))
 

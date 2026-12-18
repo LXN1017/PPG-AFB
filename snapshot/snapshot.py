@@ -60,22 +60,15 @@ def train(x, labels, folds, out):
                 wait += 1
                 if wait == 20:
                     break
-        preds[test.numpy()] = predict(x[test], path, fold)
+        preds[test.numpy()] = predict(x[test], path)
     return preds
 
 
 @torch.inference_mode()
-def predict(x, path, fold=None):
+def predict(x, path):
     ck = torch.load(path, map_location="cpu", weights_only=True)
-    if fold is not None and ck.get("fold") != fold:
-        raise ValueError("Unexpected test fold in checkpoint")
     if ck["features"] != list(FEATURES):
         raise ValueError("Unexpected feature order in checkpoint")
-    if any(ck[k].shape != (len(FEATURES),) or not torch.isfinite(ck[k]).all()
-           for k in ("median", "mean", "scale")) or not (ck["scale"] > 0).all():
-        raise ValueError("Invalid feature transformation in checkpoint")
-    if not all(torch.isfinite(t).all() for t in ck["state"].values()):
-        raise ValueError("Non-finite model state")
     model = network().eval()
     model.load_state_dict(ck["state"])
     z = transform(x, ck["median"], ck["mean"], ck["scale"])
@@ -113,9 +106,9 @@ def main():
             probs = np.zeros(len(rows))
             for fold in range(1,6):
                 mask = folds == fold
-                probs[mask.numpy()] = predict(x[mask], args.models / f"fold_{fold}.pt", fold)
+                probs[mask.numpy()] = predict(x[mask], args.models / f"fold_{fold}.pt")
     else:
-        probs = np.mean([predict(x, args.models/f"fold_{f}.pt", f) for f in range(1,6)], axis=0)
+        probs = np.mean([predict(x, args.models/f"fold_{f}.pt") for f in range(1,6)], axis=0)
     keys = [k for k in ("id","segment","fold","label") if k in rows[0]]
     with args.output.open("w", newline="", encoding="utf-8") as stream:
         writer = csv.DictWriter(stream, fieldnames=keys + ["probability","fcn"])

@@ -16,7 +16,7 @@ python -m unittest -v
 
 The command prints aggregate JSON. Use `--output path.json` to create a new file.
 Undefined quantities appear as JSON `null`. No participant identifiers appear
-in the report. The statistical tests use small mathematical examples. Release checks also verify the public CSV columns, fold alignment and example IDs.
+in the report. The statistical tests use small mathematical examples. Release checks also verify the public CSV columns, fold alignment and the separation of the two cohorts.
 
 ## Evaluate the released burden predictions
 

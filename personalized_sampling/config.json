@@ -1,7 +1,5 @@
 {
   "split": "Reuse supplied test fold; next cyclic fold validation; remaining three folds training",
-  "reported_partition_seed": 42,
-  "joint_seed_offset": 1000,
   "fold_seeds": [
     42,
     43,

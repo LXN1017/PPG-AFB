@@ -20,6 +20,5 @@ __pycache__/
 !/personalized_sampling/workbook_personalized.csv
 !/personalized_sampling/config.json
 !/snapshot/table_iv_wristband.csv
-!/personalized_sampling/refit/fold_*.pt
-!/snapshot/example/weights/fold_*.pt
-!/snapshot/example/folds.csv
+!/snapshot/mimic_perform_af/weights/fold_*.pt
+!/snapshot/mimic_perform_af/folds.csv
