@@ -9,10 +9,25 @@ from torch.nn import functional as F
 torch.set_num_threads(2)
 torch.set_num_interop_threads(1)
 ROOT = Path(__file__).resolve().parents[1]
-OUT = Path(os.environ.get('AF_RERUN_OUTPUT', str(ROOT / 'run')))
+OUT = Path(os.environ['AF_RERUN_OUTPUT']).expanduser().resolve()
+if OUT == ROOT or ROOT in OUT.parents:
+    raise ValueError("Choose an output directory outside this checkout")
+if OUT.exists() and any(OUT.iterdir()):
+    raise ValueError("Use an empty directory to avoid mixing checkpoints from different runs")
 OUT.mkdir(parents=True, exist_ok=True)
 cfg = json.loads(Path(__file__).with_name('config.json').read_text(encoding='utf-8'))
 data = json.loads(Path(os.environ['AF_INPUT_JSON']).read_text(encoding='utf-8'))
+n = len(data["ids"])
+if len(set(data["ids"])) != n or any(len(data[k]) != n for k in ("x", "y", "hatch", "fold")):
+    raise ValueError("Expected one aligned entry per participant")
+if np.shape(data["x"]) != (n,72) or not np.isin(data["x"], [0,1]).all():
+    raise ValueError("Expected 72 binary observations per participant")
+if any(np.shape(data[k]) != (n,) for k in ("y","hatch","fold")):
+    raise ValueError("Expected one label, score and fold per participant")
+if not np.isin(data["hatch"], range(8)).all() or set(data["fold"]) != set(range(1,6)):
+    raise ValueError("Check score and fold ranges")
+if not all(0 <= y <= 1 for y in data["y"]):
+    raise ValueError("Invalid burden fraction")
 X=torch.tensor(data['x'],dtype=torch.long)
 Y=torch.tensor(data['y'],dtype=torch.float32)
 H=torch.tensor(data['hatch'],dtype=torch.float32)
@@ -26,7 +41,7 @@ def learning_rate(epoch):
     if epoch<10:return (epoch+1)/10
     return .5*(1+math.cos(math.pi*(epoch-10)/190))
 
-def fit(model,train_idx,val_idx,seed,policy=None,lam=0.,epochs=200,tag=''):
+def fit(model,train_idx,val_idx,seed,policy=None,lam=0.,epochs=cfg['epochs'],tag=''):
     seed_all(seed)
     params=list(model.parameters())+(list(policy.parameters()) if policy is not None else [])
     opt=torch.optim.AdamW(params,lr=cfg['learning_rate'],weight_decay=cfg['weight_decay'])
@@ -80,51 +95,50 @@ def causality_check(policy,x,h):
 def run(benchmark=False):
     print(json.dumps({'runtime':sys.version,'torch':torch.__version__,'device':'CPU','threads':torch.get_num_threads()}),flush=True)
     (OUT/'runtime.json').write_text(json.dumps({'python':sys.version,'torch':torch.__version__,'device':'CPU','threads':2},indent=2))
-    records=[];selection=[];all_traces=[]
+    records=[];selection=[]
     for test in range(1,6):
         val=test%5+1;tr=np.flatnonzero((folds!=test)&(folds!=val));va=np.flatnonzero(folds==val);te=np.flatnonzero(folds==test)
-        seed=41+test;fd=OUT/f'fold_{test}';fd.mkdir(exist_ok=True)
+        seed=cfg["fold_seeds"][test-1];fd=OUT/f'fold_{test}';fd.mkdir(exist_ok=True)
         seed_all(seed);model=Burden()
         if benchmark:
             start=time.time();fit(model,tr,va,seed,epochs=3,tag='benchmark_full');policy=Policy(.9);fit(model,tr,va,seed,policy,.01,epochs=3,tag='benchmark_joint');print('BENCHMARK_SECONDS',time.time()-start,flush=True);return
-        if (fd/'full.pt').exists():
-            full=torch.load(fd/'full.pt',weights_only=False);model.load_state_dict(full['model'])
-        else:
-            full,hist,counts=fit(model,tr,va,seed,tag=f'{test}/full')
-            torch.save(full,fd/'full.pt');(fd/'full_history.json').write_text(json.dumps(hist));print('FULL_DONE',test,full['record'],flush=True)
+        full,hist,counts=fit(model,tr,va,seed,tag=f'{test}/full')
+        torch.save(full,fd/'full.pt')
+        (fd/'full_history.json').write_text(json.dumps(hist))
+        print('FULL_DONE',test,full['record'],flush=True)
         candidates=[]
         for gamma in cfg['gamma_candidates']:
             for lam in cfg['lambda_candidates']:
                 tag=f'g{gamma}_l{lam}';file=fd/f'{tag}.pt'
-                seed_all(seed+1000);m=Burden();m.load_state_dict(full['model'])
+                seed_all(seed+cfg["joint_seed_offset"]);m=Burden();m.load_state_dict(full['model'])
                 with torch.no_grad():m.missing.copy_(m.states.weight.mean(0))
                 pol=Policy(gamma)
-                if file.exists():
-                    st=torch.load(file,weights_only=False)
-                else:
-                    st,hist,counts=fit(m,tr,va,seed+1000,pol,lam,tag=f'{test}/{tag}')
-                    st.update({'gamma':gamma,'lambda':lam,'train_stratum_counts':counts})
-                    torch.save(st,file);(fd/f'{tag}_history.json').write_text(json.dumps(hist));print('CANDIDATE_DONE',test,tag,st['record'],flush=True)
+                st,hist,counts=fit(m,tr,va,seed+cfg["joint_seed_offset"],pol,lam,tag=f'{test}/{tag}')
+                st.update({'gamma':gamma,'lambda':lam,'train_stratum_counts':counts})
+                torch.save(st,file)
+                (fd/f'{tag}_history.json').write_text(json.dumps(hist))
+                print('CANDIDATE_DONE',test,tag,st['record'],flush=True)
                 candidates.append({'gamma':gamma,'lambda':lam,'file':str(file),'score':st['record']['score'],'best_epoch':st['record']['epoch'],'validation':st['record']})
         choice=min(candidates,key=lambda c:(c['score'],c['lambda'],c['gamma']))
-        chosen=torch.load(choice['file'],weights_only=False)
+        chosen=torch.load(choice['file'],weights_only=True)
         m=Burden();m.load_state_dict(chosen['model']);m.eval();pol=Policy(choice['gamma']);pol.load_state_dict(chosen['policy']);pol.eval();model.eval()
         checks=causality_check(pol,X[te],H[te])
         with torch.no_grad():
-            mask,p,hs,gs=pol.hard(X[te],H[te]);full_pred=model(X[te],torch.ones_like(X[te],dtype=torch.float32));adaptive=m(X[te],mask)
-            diagnostic=m(X[te],torch.ones_like(X[te],dtype=torch.float32))
-            soft=pol(X[te],H[te]);soft_pred=m(X[te],soft)
+            mask=pol.hard(X[te],H[te])[0]
+            full_pred=model(X[te],torch.ones_like(X[te],dtype=torch.float32))
+            adaptive=m(X[te],mask)
         weights=F.softplus(pol.raw).detach().tolist()
         selection.append({'test_fold':test,'validation_fold':val,'train_n':len(tr),'val_n':len(va),'test_n':len(te),'selected':choice,'candidates':candidates,'policy_values':{'bias':float(pol.bias.detach()),'w_HATCH':weights[0],'w_history':weights[1],'w_gap':weights[2]},'checks':checks})
         for j,idx in enumerate(te):
-            records.append({'id':data['ids'][idx],'fold':test,'hatch':int(H[idx]),'label':float(data['y'][idx]),'full_prediction':float(full_pred[j]),'adaptive_prediction':float(adaptive[j]),'joint_model_full_input_prediction':float(diagnostic[j]),'soft_prediction':float(soft_pred[j]),'sampling_count':int(mask[j].sum()),'soft_weight_sum':float(soft[j].sum()),'mask':mask[j].int().tolist(),'snapshot':data['x'][idx]})
-            for t in range(72):all_traces.append([data['ids'][idx],test,t+1,int(H[idx]),float(hs[j,t]),float(gs[j,t]),float(p[j,t]),int(mask[j,t]),int(X[idx,t]) if mask[j,t] else None])
+            records.append({'id':data['ids'][idx],'fold':test,
+                            'full_prediction':float(full_pred[j]),
+                            'adaptive_prediction':float(adaptive[j]),
+                            'mask':mask[j].int().tolist()})
         (fd/'selection.json').write_text(json.dumps(selection[-1],ensure_ascii=False,indent=2),encoding='utf-8')
         print('FOLD_DONE',test,'n',len(te),'mean_count',float(mask.sum(1).mean()),flush=True)
     records.sort(key=lambda x:x['id'])
     (OUT/'predictions.json').write_text(json.dumps(records,ensure_ascii=False,indent=2),encoding='utf-8')
     (OUT/'selection.json').write_text(json.dumps(selection,ensure_ascii=False,indent=2),encoding='utf-8')
-    (OUT/'decision_trace.json').write_text(json.dumps(all_traces,ensure_ascii=False),encoding='utf-8')
     print('TRAINING_COMPLETE',len(records),flush=True)
 
 if __name__=='__main__':

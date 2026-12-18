@@ -1,6 +1,6 @@
-"""Replay the archived full-sampling encoder on sample rows in its five held-out folds."""
+"""Check full-sampling weights and optionally replay with separately held inputs."""
 import argparse
-import csv
+import sys
 from pathlib import Path
 
 import numpy as np
@@ -8,6 +8,8 @@ import torch
 from torch import nn
 
 ROOT = Path(__file__).resolve().parent
+sys.path.insert(0, str(ROOT.parent))
+from release_io import aligned, metrics, predictions, snapshots
 
 
 class FullEncoder(nn.Module):
@@ -27,35 +29,40 @@ class FullEncoder(nn.Module):
 
 
 @torch.inference_mode()
-def replay(path, weights):
-    with path.open(newline="", encoding="utf-8-sig") as stream:
-        rows = list(csv.DictReader(stream))
-    if not rows or len({r["id"] for r in rows}) != len(rows):
-        raise ValueError("Expected one row per record")
-    folds = np.array([int(r["fold"]) for r in rows])
-    if set(folds) != set(range(1, 6)):
-        raise ValueError("Expected held-out folds 1 through 5")
-    x = np.array([[int(r[f"h{i:02}"]) for i in range(1, 73)] for r in rows])
-    if not np.isin(x, [0, 1]).all():
-        raise ValueError("Expected 72 binary hourly snapshots per row")
-    predictions = np.empty(len(rows))
+def replay(path, weights, inputs=None, references=None):
+    public, folds, saved = predictions(path, "full_prediction")
     model = FullEncoder().eval()
+    if inputs is not None:
+        x = torch.tensor([[int(c) for c in snapshots(r)] for r in aligned(inputs, public)],
+                         dtype=torch.long)
+        replayed = np.empty(len(public))
     for fold in range(1, 6):
-        model.load_state_dict(torch.load(weights / f"fold_{fold}.pt", map_location="cpu", weights_only=True))
-        predictions[folds == fold] = model(torch.tensor(x[folds == fold], dtype=torch.long)).numpy()
-    saved = np.array([float(r["full_prediction"]) for r in rows])
-    np.testing.assert_allclose(predictions, saved, atol=2e-6, rtol=0)
-    y = np.array([float(r["reference"]) for r in rows])
-    error = predictions - y
-    print(f"Records {len(y)}, maximum replay difference {abs(predictions-saved).max():.3g}")
-    print(f"MAE {np.abs(error).mean():.8f}, RMSE {np.sqrt((error**2).mean()):.8f}, "
-          f"WAPE {100*np.abs(error).sum()/y.sum():.5f}%, PCC {np.corrcoef(predictions,y)[0,1]:.6f}")
+        state = torch.load(weights / f"fold_{fold}.pt", map_location="cpu", weights_only=True)
+        model.load_state_dict(state, strict=True)
+        if not all(torch.isfinite(v).all() for v in state.values()):
+            raise ValueError("Non-finite checkpoint")
+        if inputs is not None:
+            take = folds == fold
+            replayed[take] = model(x[torch.from_numpy(take)]).numpy()
+    print(f"{len(public)} held-out rows and five compatible full-sampling checkpoints")
+    if inputs is not None:
+        delta = abs(replayed - saved)
+        print(f"Maximum absolute difference from saved predictions {delta.max():.3g}")
+        if not np.all(delta <= 2e-6):
+            raise ValueError("Replay disagrees with the saved predictions")
+    else:
+        print("Replay skipped. Supply --inputs to check predictions.")
+    if references is not None:
+        print("Replayed predictions" if inputs is not None else "Saved predictions")
+        metrics(references, public, replayed if inputs is not None else saved)
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("csv", type=Path)
+    parser.add_argument("csv", nargs="?", type=Path, default=ROOT / "full_oof.csv")
     parser.add_argument("--weights", type=Path, default=ROOT / "weights")
+    parser.add_argument("--inputs", type=Path, help="External CSV with id and snapshot_72 or h01 to h72")
+    parser.add_argument("--references", type=Path, help="External CSV with id and reference")
     args = parser.parse_args()
     torch.set_num_threads(2)
-    replay(args.csv, args.weights)
+    replay(args.csv, args.weights, args.inputs, args.references)
