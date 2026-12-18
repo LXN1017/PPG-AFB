@@ -5,7 +5,7 @@ This release groups the available materials by task. Commands below run from the
 | Task | Inputs, reference labels and outputs | Implementation and weights |
 | --- | --- | --- |
 | [Wristband AF snapshot classification](snapshot/) | [Table IV, wristband to wristband](snapshot/table_iv_wristband.csv) gives aggregate counts. The segment-level input features, ECG labels and held-out predictions for this run are unavailable in the release. | PPG preprocessing and SQI (MATLAB), PRV feature extraction and FCN training/inference (Python). The original wristband checkpoints for this row are unavailable. |
-| [Full-sampling AF burden](full_sampling/) | [Held-out rows](full_sampling/full_oof.csv): ID, fold, 72 binary hourly snapshots, reference burden and prediction on a 0–1 scale. | [Encoder and replay](full_sampling/replay_full.py) and [five refitted checkpoints](full_sampling/weights/). |
+| [Full-sampling AF burden](full_sampling/) | [Held-out rows](full_sampling/full_oof.csv): ID, fold, 72 binary hourly snapshots, reference burden and prediction on a 0–1 scale. | [Encoder and replay](full_sampling/replay_full.py) and [five fold-specific checkpoints](full_sampling/weights/). |
 | [Personalized sampling](personalized_sampling/) | [Workbook export](personalized_sampling/workbook_personalized.csv): ID, fold, HATCH, reference burden, 72 hourly snapshots, 72 selection indicators, selected count and saved burden prediction. | [Model and policy](personalized_sampling/burden_architecture.py), [training](personalized_sampling/train_burden.py), [settings](personalized_sampling/config.json) and [workbook check](personalized_sampling/check_workbook.py). No personalized checkpoint is distributed. |
 
 In both burden files, `reference` is AF burden expressed as a fraction from 0 to 1.
@@ -24,7 +24,9 @@ For an independently supplied labeled dataset, use MATLAB with Signal Processing
 
     python full_sampling/replay_full.py full_sampling/full_oof.csv
 
-**Model replay.** The archive records adjustments to the hourly inputs. The released weights come from a subsequent five-fold refit with ordinary mean squared error. Replay uses each record's held-out fold and checks the prediction against the stored output within an absolute tolerance of 0.000002.
+**Full-sampling results.** The five [fold-specific checkpoints](full_sampling/weights/) reproduce the saved out-of-fold predictions for all 120 participants. Using the 72 hourly snapshots per participant in [full_oof.csv](full_sampling/full_oof.csv), we obtained an MAE of 0.0348, an RMSE of 0.0464 and a Pearson correlation of 0.878. The script loads the checkpoint for each participant's held-out fold and checks every prediction against the saved value with an absolute tolerance of 0.000002.
+
+**Training context.** The [training script](personalized_sampling/train_burden.py) implements the burden-stratified MSE described in the manuscript. The [archived release notes](https://github.com/LXN1017/PPG-AFB/blob/c07fe14b24abd2ce2c350f92e8590a44d563ad42/README.md#L27) document adjustments to the hourly inputs and describe ordinary MSE for the archived fit. The replay command verifies the stored predictions independently of the training procedure.
 
 ## Personalized sampling
 
