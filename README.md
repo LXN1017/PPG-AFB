@@ -26,7 +26,7 @@ For an independently supplied labeled dataset, use MATLAB with Signal Processing
 
 **Full-sampling results.** The five [fold-specific checkpoints](full_sampling/weights/) reproduce the saved out-of-fold predictions for all 120 participants. Using the 72 hourly snapshots per participant in [full_oof.csv](full_sampling/full_oof.csv), we obtained an MAE of 0.0348, an RMSE of 0.0464 and a Pearson correlation of 0.878. The script loads the checkpoint for each participant's held-out fold and checks every prediction against the saved value with an absolute tolerance of 0.000002.
 
-**Training context.** The [training script](personalized_sampling/train_burden.py) implements the burden-stratified MSE described in the manuscript. The [archived release notes](https://github.com/LXN1017/PPG-AFB/blob/c07fe14b24abd2ce2c350f92e8590a44d563ad42/README.md#L27) document adjustments to the hourly inputs and describe ordinary MSE for the archived fit. The replay command verifies the stored predictions independently of the training procedure.
+The replay uses the adjusted hourly inputs in [full_oof.csv](full_sampling/full_oof.csv). For new training runs, [train_burden.py](personalized_sampling/train_burden.py) implements the burden-stratified loss in Eq. (5).
 
 ## Personalized sampling
 
