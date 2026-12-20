@@ -28,38 +28,66 @@ class Burden(nn.Module):
         return self.reg(z[:,-1]).squeeze(-1).sigmoid()
 
 @torch.jit.script
-def soft_history(x:torch.Tensor,H:torch.Tensor,bias:torch.Tensor,raw:torch.Tensor,gamma:float):
-    weights=F.softplus(raw)
-    numerator=torch.zeros_like(H);denominator=torch.zeros_like(H);gap=torch.zeros_like(H)
+def sampling_history(x:torch.Tensor, baseline:torch.Tensor, prior:torch.Tensor,
+                     weights:torch.Tensor, gamma:float, alpha:float, hard:bool):
+    history=torch.zeros_like(prior)
+    denominator=torch.zeros_like(prior)
+    count=torch.zeros_like(prior)
+    gap=torch.zeros_like(prior)
+    masks=torch.jit.annotate(List[torch.Tensor],[])
     ps=torch.jit.annotate(List[torch.Tensor],[])
+    hs=torch.jit.annotate(List[torch.Tensor],[])
+    gs=torch.jit.annotate(List[torch.Tensor],[])
     for t in range(72):
-        history=numerator/denominator.clamp_min(1.e-12)
-        if t==0:p=torch.ones_like(H)
-        else:p=torch.sigmoid(bias+weights[0]*H/7.+weights[1]*history+weights[2]*gap/72.)
+        smoothed=(alpha*prior+count*history)/(alpha+count)
+        p=torch.ones_like(prior) if t==0 else torch.sigmoid(
+            baseline+weights[0]*smoothed+weights[1]*gap/72.)
+        r=(p>=.5).float() if hard else p
+        masks.append(r)
         ps.append(p)
-        numerator=gamma*(numerator+p*x[:,t])
-        denominator=gamma*(denominator+p)
-        gap=1.+(1.-p)*gap
-    return torch.stack(ps,dim=1)
+        hs.append(smoothed)
+        gs.append(gap)
+        # The current observation enters the history only after the decision.
+        observed=torch.where(r>0,x[:,t],torch.zeros_like(r)) if hard else x[:,t]
+        # Update the normalized decayed mean without dividing by a vanishing
+        # weight during a gap. The first measurement always has r=1.
+        total=denominator+r
+        history=history+(r/torch.where(total>0,total,torch.ones_like(total)))*(observed-history)
+        denominator=gamma*total
+        count=count+r
+        gap=1.+(1.-r)*gap
+    return (torch.stack(masks,1),torch.stack(ps,1),torch.stack(hs,1),torch.stack(gs,1))
+
 
 class Policy(nn.Module):
-    def __init__(self,gamma):
-        super().__init__();self.gamma=gamma
+    def __init__(self,gamma,alpha):
+        super().__init__()
+        self.gamma=float(gamma)
+        self.alpha=float(alpha)
+        if not 0 < self.gamma < 1:
+            raise ValueError("gamma must be between 0 and 1")
+        if not math.isfinite(self.alpha) or self.alpha <= 0:
+            raise ValueError("alpha must be finite and positive")
         init=cfg['policy_initial_values']
         self.bias=nn.Parameter(torch.tensor(init['bias']))
-        vals=torch.tensor([init['w_HATCH'],init['w_history'],init['w_gap']])
+        self.w_clinical=nn.Parameter(torch.zeros(len(cfg['clinical_features'])))
+        self.w_prior=nn.Parameter(torch.zeros_like(self.w_clinical))
+        self.prior_bias=nn.Parameter(torch.zeros(()))
+        vals=torch.tensor([init['w_history'],init['w_gap']])
         self.raw=nn.Parameter(torch.log(torch.expm1(vals)))
-    def forward(self,x,H):return soft_history(x.float(),H,self.bias,self.raw,self.gamma)
+
+    def _sample(self,x,clinical,hard):
+        if clinical.shape != (x.size(0),self.w_clinical.numel()) or not torch.all((clinical==0)|(clinical==1)):
+            raise ValueError("Expected five binary clinical features per participant")
+        c=clinical.to(dtype=self.w_clinical.dtype)
+        baseline=self.bias+c@self.w_clinical
+        prior=torch.sigmoid(self.prior_bias+c@self.w_prior)
+        return sampling_history(x.float(),baseline,prior,F.softplus(self.raw),
+                                self.gamma,self.alpha,hard)
+
+    def forward(self,x,clinical):
+        return self._sample(x,clinical,False)[1]
+
     @torch.no_grad()
-    def hard(self,x,H):
-        weights=F.softplus(self.raw);n=torch.zeros_like(H);den=torch.zeros_like(H);gap=torch.zeros_like(H)
-        masks=[];ps=[];hs=[];gs=[]
-        for t in range(72):
-            history=n/den.clamp_min(1e-12)
-            p=torch.ones_like(H) if t==0 else torch.sigmoid(self.bias+weights[0]*H/7+weights[1]*history+weights[2]*gap/72)
-            m=(p>=.5).float()
-            masks.append(m);ps.append(p);hs.append(history);gs.append(gap)
-            observed=torch.where(m.bool(),x[:,t],torch.zeros_like(x[:,t])).float()
-            n=self.gamma*(n+observed);den=self.gamma*(den+m)
-            gap=1+(1-m)*gap
-        return tuple(torch.stack(v,dim=1) for v in [masks,ps,hs,gs])
+    def hard(self,x,clinical):
+        return self._sample(x,clinical,True)

@@ -1,5 +1,6 @@
 """Check stored masks and predictions. No fitted policy is used."""
 import argparse
+import json
 from collections import defaultdict
 from pathlib import Path
 import sys
@@ -12,14 +13,24 @@ from release_io import aligned, binary72, fraction, metrics, predictions, snapsh
 
 
 def audit_second_hour(public, inputs):
-    # Hour 1 is always selected. At hour 2 the gap is constant and
-    # normalized history is the first observation for any positive decay.
+    # At hour two the gap and previous measurement count are both one.
+    fields = json.loads((ROOT / "config.json").read_text(encoding="utf-8"))["clinical_features"]
+    rows = aligned(inputs, public)
+    use_features = any(field in rows[0] for field in fields)
+    if not use_features and "hatch" not in rows[0]:
+        raise ValueError("Missing clinical features")
     decisions = defaultdict(list)
-    for row, src in zip(public.values(), aligned(inputs, public, "hatch")):
-        h = float(src["hatch"])
-        if not h.is_integer() or not 0 <= h <= 7:
-            raise ValueError("Invalid HATCH score")
-        key = (row["fold"], h, snapshots(src)[0])
+    for row, src in zip(public.values(), rows):
+        if use_features:
+            clinical = tuple(src.get(name) for name in fields)
+            if any(value not in ("0", "1") for value in clinical):
+                raise ValueError("Expected five binary clinical features")
+        else:
+            # Archived score-only inputs use the original grouping.
+            clinical = float(src["hatch"])
+            if not clinical.is_integer() or not 0 <= clinical <= 7:
+                raise ValueError("Invalid HATCH score")
+        key = (row["fold"], clinical, snapshots(src)[0])
         decisions[key].append(row["selected_72"][1])
     inconsistent = [x for x in decisions.values() if len(set(x)) > 1]
     minimum = sum(min(x.count("0"), x.count("1")) for x in inconsistent)
@@ -53,6 +64,6 @@ if __name__ == "__main__":
     parser.add_argument("csv", nargs="?", type=Path, default=ROOT / "workbook_personalized.csv")
     parser.add_argument("--full", type=Path, default=ROOT.parent / "full_sampling" / "full_oof.csv")
     parser.add_argument("--references", type=Path, help="External CSV with id and reference")
-    parser.add_argument("--inputs", type=Path, help="External CSV with id, hatch and snapshot_72 or h01 to h72")
+    parser.add_argument("--inputs", type=Path, help="External CSV with id, clinical indicators and snapshot_72 or h01 to h72")
     args = parser.parse_args()
     check(args.csv, args.full, args.inputs, args.references)
