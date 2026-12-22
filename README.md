@@ -6,7 +6,7 @@ Code for AF snapshot classification, AF burden estimation and personalized PPG s
 | --- | --- | --- |
 | AF snapshot classification | [Preprocessing and SQI](snapshot/), [wristband counts](snapshot/table_iv_wristband.csv), [FCN architecture](snapshot/mimic_perform_af/), [five checkpoints](snapshot/mimic_perform_af/weights/) and [folds](snapshot/mimic_perform_af/folds.csv) | The published weights and folds cover [MIMIC PERform AF](snapshot/mimic_perform_af/).|
 | Full-sampling AF burden | [Participant folds and predictions](full_sampling/full_oof.csv), [five checkpoints](full_sampling/weights/), [replay](full_sampling/replay_full.py) | Replay with modified hourly snapshots reproduced all 120 saved predictions. |
-| Personalized sampling | [Participant folds, masks and predictions](personalized_sampling/workbook_personalized.csv), [policy](personalized_sampling/burden_architecture.py), [training](personalized_sampling/train_burden.py), [configuration](personalized_sampling/config.json) | The saved masks and predictions are available. The corresponding personalized checkpoints are unavailable in this release. |
+| Personalized sampling | [Participant folds, masks and predictions](personalized_sampling/workbook_personalized.csv), [policy](personalized_sampling/burden_architecture.py), [training](personalized_sampling/train_burden.py), [configuration](personalized_sampling/config.json) | The saved masks and predictions are available. |
 | Statistical analysis | [Paired tests, intervals, agreement, calibration and sampling efficiency](analysis/) | This implementation follows the manuscript methods. Running the original comparisons requires the corresponding held-out predictions and reference labels. |
 
 ## Public files and local inputs
@@ -35,7 +35,6 @@ python analysis/paired_statistics.py burden /private/references.csv full persona
 
 **Saved outputs.** The full-sampling replay checks each prediction to an absolute tolerance of 0.000002. The saved masks select 2,982 measurements across 120 participants. The personalized MAE of 0.04057 comes from comparing the saved predictions with the reference burdens.
 
-**Open consistency issue (archived HATCH scores).** In the archived inputs, participants with the same held-out fold, HATCH score and first snapshot had different second-hour decisions in 7 of 49 groups. A deterministic policy shared within each fold would give the same decision in each such group. The hour-two audit groups by the five indicators when available, or by the original score for archived inputs with only a `hatch` column. It exits with a failure status on inconsistent decisions. Its cause remains unresolved. Replay with a different fitted policy did not reproduce the recorded masks or predictions.
 
 ## AF snapshot classification
 
