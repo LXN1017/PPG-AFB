@@ -2,7 +2,7 @@
 import json
 import math
 from pathlib import Path
-from typing import List
+from typing import List, Optional
 import torch
 from torch import nn
 from torch.nn import functional as F
@@ -29,7 +29,8 @@ class Burden(nn.Module):
 
 @torch.jit.script
 def sampling_history(x:torch.Tensor, baseline:torch.Tensor, prior:torch.Tensor,
-                     weights:torch.Tensor, gamma:float, alpha:float, hard:bool):
+                     weights:torch.Tensor, gamma:float, alpha:float, hard:bool,
+                     generator:Optional[torch.Generator]=None):
     history=torch.zeros_like(prior)
     denominator=torch.zeros_like(prior)
     count=torch.zeros_like(prior)
@@ -42,7 +43,7 @@ def sampling_history(x:torch.Tensor, baseline:torch.Tensor, prior:torch.Tensor,
         smoothed=(alpha*prior+count*history)/(alpha+count)
         p=torch.ones_like(prior) if t==0 else torch.sigmoid(
             baseline+weights[0]*smoothed+weights[1]*gap/72.)
-        r=(p>=.5).float() if hard else p
+        r=torch.bernoulli(p,generator=generator) if hard and t>0 else p
         masks.append(r)
         ps.append(p)
         hs.append(smoothed)
@@ -76,18 +77,18 @@ class Policy(nn.Module):
         vals=torch.tensor([init['w_history'],init['w_gap']])
         self.raw=nn.Parameter(torch.log(torch.expm1(vals)))
 
-    def _sample(self,x,clinical,hard):
+    def _sample(self,x,clinical,hard,generator=None):
         if clinical.shape != (x.size(0),self.w_clinical.numel()) or not torch.all((clinical==0)|(clinical==1)):
             raise ValueError("Expected five binary clinical features per participant")
         c=clinical.to(dtype=self.w_clinical.dtype)
         baseline=self.bias+c@self.w_clinical
         prior=torch.sigmoid(self.prior_bias+c@self.w_prior)
         return sampling_history(x.float(),baseline,prior,F.softplus(self.raw),
-                                self.gamma,self.alpha,hard)
+                                self.gamma,self.alpha,hard,generator)
 
     def forward(self,x,clinical):
         return self._sample(x,clinical,False)[1]
 
     @torch.no_grad()
-    def hard(self,x,clinical):
-        return self._sample(x,clinical,True)
+    def hard(self,x,clinical,*,generator=None):
+        return self._sample(x,clinical,True,generator)

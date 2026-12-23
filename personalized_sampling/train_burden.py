@@ -60,7 +60,9 @@ def fit(model,train_idx,val_idx,seed,policy=None,lam=0.,epochs=200,tag=''):
             vx,vy,vc=X[val_idx],Y[val_idx],clinical[val_idx]
             if policy is None:
                 mask=torch.ones_like(vx,dtype=torch.float32);soft=mask
-            else:mask=policy.hard(vx,vc)[0];soft=policy(vx,vc)
+            else:
+                rng=torch.Generator(device=vx.device).manual_seed(seed)
+                mask=policy.hard(vx,vc,generator=rng)[0];soft=policy(vx,vc)
             vp=model(vx,mask);mse=float((vp-vy).square().mean());rate=float(mask.mean())
             score=mse+(cfg['selection_cost_weight']*rate if policy is not None else 0)
             record={'epoch':epoch+1,'train_loss':float(np.mean(losses)),'val_mse_hard':mse,'val_mae_hard':float((vp-vy).abs().mean()),'val_count_hard':rate*72,'val_mean_soft':float(soft.mean()),'score':score,'policy_grad_norm':grad}
@@ -75,12 +77,15 @@ def fit(model,train_idx,val_idx,seed,policy=None,lam=0.,epochs=200,tag=''):
     return best_state,history,counts.tolist()
 
 def causality_check(policy,x,c):
-    original=policy.hard(x,c)
+    def replay(values):
+        rng=torch.Generator(device=x.device).manual_seed(torch.initial_seed())
+        return policy.hard(values,c,generator=rng)
+    original=replay(x)
     changed=x.clone();changed[original[0]==0]=1-changed[original[0]==0]
-    flipped=policy.hard(changed,c)
+    flipped=replay(changed)
     hidden_invariant=all(torch.equal(a,b) for a,b in zip(original,flipped))
     future=x.clone();future[:,35:]=1-future[:,35:]
-    prefix=policy.hard(future,c)
+    prefix=replay(future)
     future_invariant=all(torch.equal(a[:,:36],b[:,:36]) for a,b in zip(original,prefix))
     assert hidden_invariant and future_invariant
     return {'skipped_values_hidden':hidden_invariant,'future_values_hidden':future_invariant}
@@ -121,7 +126,9 @@ def run(alpha,benchmark=False):
         m=Burden();m.load_state_dict(chosen['model']);m.eval();pol=Policy(chosen['gamma'],chosen['alpha']);pol.load_state_dict(chosen['policy']);pol.eval();model.eval()
         checks=causality_check(pol,X[te],clinical[te])
         with torch.no_grad():
-            mask,p,hs,gs=pol.hard(X[te],clinical[te]);full_pred=model(X[te],torch.ones_like(X[te],dtype=torch.float32));adaptive=m(X[te],mask)
+            rng=torch.Generator(device=X.device).manual_seed(seed)
+            mask,p,hs,gs=pol.hard(X[te],clinical[te],generator=rng)
+            full_pred=model(X[te],torch.ones_like(X[te],dtype=torch.float32));adaptive=m(X[te],mask)
             diagnostic=m(X[te],torch.ones_like(X[te],dtype=torch.float32))
             soft=pol(X[te],clinical[te]);soft_pred=m(X[te],soft)
         weights=F.softplus(pol.raw).detach().tolist()
