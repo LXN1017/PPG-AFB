@@ -38,16 +38,23 @@ def holm(values):
     return adjusted.tolist()
 
 
-def comparisons(scores, reference, alternatives, rng, draws=ASSIGNMENTS):
+def comparisons(scores, reference, alternatives, rng, draws=ASSIGNMENTS, *, scale=1.0):
     """Two-sided paired randomization. Each vector has one entry per person.
 
-    For ACC the vector entries are contributions to the chosen accuracy.
+    For pooled ACC, use integer correct counts and scale only the reported difference.
+    For macro ACC the vector entries are contributions to fold-averaged accuracy.
     For MAE they are each person's mean absolute error divided by cohort size.
     """
     if not alternatives:
         return {}
     delta = np.stack([scores[k] - scores[reference] for k in alternatives])
     observed = delta.sum(axis=1)
+    # Macro weights and their sums can round mathematically equal statistics apart.
+    threshold = np.abs(observed)
+    if np.issubdtype(delta.dtype, np.floating):
+        magnitude = [np.abs(scores[k]).sum() + np.abs(scores[reference]).sum()
+                     for k in alternatives]
+        threshold = threshold - np.maximum(EPS, 16 * np.finfo(float).eps * np.array(magnitude))
     extreme = np.zeros(len(alternatives), dtype=np.int64)
     block = max(1, min(256, 1_000_000 // delta.shape[1]))
     for start in range(0, draws, block):
@@ -55,10 +62,10 @@ def comparisons(scores, reference, alternatives, rng, draws=ASSIGNMENTS):
         signs = rng.integers(0, 2, size=(size, delta.shape[1])) * 2 - 1
         for i, difference in enumerate(delta):
             null = (signs * difference).sum(axis=1)
-            extreme[i] += np.count_nonzero(np.abs(null) >= abs(observed[i]) - EPS)
+            extreme[i] += np.count_nonzero(np.abs(null) >= threshold[i])
     raw = (extreme + 1) / (draws + 1)
     adjusted = holm(raw)
-    return {key: {"difference": float(observed[i]), "extreme": int(extreme[i]),
+    return {key: {"difference": float(observed[i] * scale), "extreme": int(extreme[i]),
                   "raw_p": float(raw[i]), "Holm_p": adjusted[i]}
             for i, key in enumerate(alternatives)}
 
@@ -120,10 +127,10 @@ def rates(d):
             "ACC_pct": ratio(100 * (tp + tn), tp + tn + fp + fn)}
 
 
-def classification(y, pred, cluster, folds=None):
+def classification(y, pred, cluster, folds=None, *, integer_pooled=False):
     pooled = counts(y, pred)
     summary = rates(pooled)
-    weight = 100 / len(y)
+    weight = 1 if integer_pooled else 100 / len(y)
     if folds is not None:
         unique, index, sizes = np.unique(folds, return_inverse=True, return_counts=True)
         if len(unique) < 2:
@@ -132,11 +139,13 @@ def classification(y, pred, cluster, folds=None):
         for k in summary:
             values = [row[k] for row in per_fold]
             summary[k] = None if None in values else float(np.mean(values))
-        weight = 100 / (len(unique) * sizes[index])
+        # Each participant belongs to one fold, as checked in read_table.
+        first = np.unique(cluster, return_index=True)[1]
+        weight = 100 / (len(unique) * sizes[index[first]])
     summary["pooled_counts"] = pooled
     # Swapping every segment of one person negates exactly one paired contribution.
-    score = np.bincount(cluster, weights=(y == pred) * weight)
-    return summary, score
+    correct = np.bincount(cluster[y == pred], minlength=cluster.max() + 1)
+    return summary, correct * weight
 
 
 def error_summary(errors, rng, draws=BOOTSTRAPS):
@@ -171,15 +180,28 @@ def line(x, y):
     return {"slope": float(slope), "intercept": float(y.mean() - slope * x.mean())}
 
 
-def agreement(y, pred):
-    error = pred - y
-    bias = float(error.mean())
-    spread = 1.96 * float(error.std(ddof=1))
+def correlations(y, pred):
+    bias = float((pred - y).mean())
     vx = float(pred.var()) if np.ptp(pred) else 0.0
     vy = float(y.var()) if np.ptp(y) else 0.0
     cov = float(np.mean((pred - pred.mean()) * (y - y.mean()))) if vx and vy else 0.0
-    return {"PCC": ratio(cov, np.sqrt(vx * vy)), "CCC": ratio(2 * cov, vx + vy + bias**2),
-            "bias": bias, "limits_of_agreement": [bias - spread, bias + spread],
+    return {"PCC": ratio(cov, np.sqrt(vx * vy)), "CCC": ratio(2 * cov, vx + vy + bias**2)}
+
+
+def agreement(y, pred):
+    """Average correlations over repetitions, fit agreement to each person's mean."""
+    if pred.ndim == 1:
+        pred = pred[:, None]
+    runs = [correlations(y, p) for p in pred.T]
+    means = {}
+    for key in ("PCC", "CCC"):
+        values = [run[key] for run in runs]
+        means[key] = None if None in values else float(np.mean(values))
+    pred = pred.mean(axis=1)
+    error = pred - y
+    bias = float(error.mean())
+    spread = 1.96 * float(error.std(ddof=1))
+    return {**means, "bias": bias, "limits_of_agreement": [bias - spread, bias + spread],
             "calibration_reference_on_prediction": line(pred, y),
             "scatter_prediction_on_reference": line(y, pred)}
 
@@ -191,7 +213,8 @@ def strata(y):
 def efficiency(full_error, sampled_error, selected, hours):
     """Aggregate EGR uses the paired full model's MAE. Counts are observed, not soft."""
     delta = sampled_error - full_error
-    reduction = 1 - float(selected.sum()) / (hours * len(selected))
+    total = float(selected.sum())
+    reduction = 1 - total / (hours * len(selected))
     relative = ratio(delta.mean(), full_error.mean())
     egr = None if relative is None or abs(delta.mean()) < EPS else reduction / relative
     increased = delta > EPS
@@ -200,7 +223,8 @@ def efficiency(full_error, sampled_error, selected, hours):
     per_person = (1 - selected[valid] / hours) * full_error[valid] / delta[valid]
     favorable = int((decreased & (selected < hours)).sum()) + int((per_person > 1).sum())
     return {
-        "selected_total": int(selected.sum()), "full_total": int(hours * len(selected)),
+        "selected_total": int(total) if total.is_integer() else total,
+        "full_total": int(hours * len(selected)),
         "count_mean": float(selected.mean()), "count_sd": float(selected.std(ddof=1)),
         "count_min_q1_median_q3_max": np.quantile(selected, [0, .25, .5, .75, 1]).tolist(),
         "reduction": reduction, "MAE_change": float(delta.mean()),
@@ -214,15 +238,31 @@ def efficiency(full_error, sampled_error, selected, hours):
     }
 
 
-def predictions(rows, model):
-    """For a repeated strategy use NAME__rep1, NAME__rep2, ... in adjacent or arbitrary columns."""
-    prefix = model + "__rep"
+def series_columns(rows, name):
+    """Resolve one column or a complete, numerically ordered __rep1 ... __repN series."""
+    prefix = name + "__rep"
     reps = [k for k in rows[0] if k.startswith(prefix) and k[len(prefix):].isdigit()]
     if not reps:
-        return numeric(rows, model)[:, None]
-    if model in rows[0] or len(reps) < 2:
-        raise ValueError(f"Specify either {model} or multiple {prefix}N columns")
-    return np.column_stack([numeric(rows, k) for k in sorted(reps)])
+        return [name]
+    ordered = [f"{prefix}{i}" for i in range(1, len(reps) + 1)]
+    if name in rows[0] or len(reps) < 2 or set(reps) != set(ordered):
+        raise ValueError(f"Specify either {name} or consecutive {prefix}1 through {prefix}N")
+    return ordered
+
+
+def predictions(rows, model):
+    return np.column_stack([numeric(rows, k) for k in series_columns(rows, model)])
+
+
+def measurement_counts(rows, name, repetitions, hours):
+    columns = series_columns(rows, name)
+    if len(columns) == 1:
+        # A single column can hold the mean over repeated runs or a fixed count.
+        return numeric(rows, name, limit=hours, integer=repetitions == 1)
+    if len(columns) != repetitions:
+        raise ValueError(f"Measurement repetitions for {name} do not match predictions")
+    return np.column_stack([numeric(rows, k, limit=hours, integer=True)
+                            for k in columns]).mean(axis=1)
 
 
 def burden_analysis(rows, y, models, args, protected):
@@ -237,9 +277,16 @@ def burden_analysis(rows, y, models, args, protected):
             raise ValueError(f"Invalid or duplicate EGR mapping for {sampled}")
         mapping[sampled] = full, column
     all_models = list(dict.fromkeys(models + [v[0] for v in mapping.values()]))
-    if any(column in all_models for _, column in mapping.values()):
-        raise ValueError("A count column cannot also be a prediction")
+    used = set(protected)
+    count_columns = list(dict.fromkeys(column for _, column in mapping.values()))
+    for name in all_models + count_columns:
+        fields = {name, *series_columns(rows, name)}
+        if used & fields:
+            raise ValueError(f"Overlapping label, metadata, prediction or count columns for {name}")
+        used.update(fields)
     matrices = {k: predictions(rows, k) for k in all_models}
+    selected = {k: measurement_counts(rows, column, matrices[k].shape[1], args.hours)
+                for k, (_, column) in mapping.items()}
     errors = {}
     for k, pred in matrices.items():
         d = pred - y[:, None]
@@ -247,12 +294,11 @@ def burden_analysis(rows, y, models, args, protected):
     summary = error_summary(errors, stream(args.seed, 0))
     for k, pred in matrices.items():
         summary[k]["repetitions"] = pred.shape[1]
-        if pred.shape[1] == 1:
-            summary[k].update(agreement(y, pred[:, 0]))
-    for sampled, (full, column) in mapping.items():
-        count = numeric(rows, column, limit=args.hours, integer=True)
+        summary[k].update(agreement(y, pred))
+    for sampled, (full, _) in mapping.items():
         summary[sampled]["efficiency"] = {
-            "baseline": full, **efficiency(errors[full][0], errors[sampled][0], count, args.hours)}
+            "baseline": full,
+            **efficiency(errors[full][0], errors[sampled][0], selected[sampled], args.hours)}
     result = {"results": summary, "bootstrap_resamples": BOOTSTRAPS}
     if args.by_burden:
         result["strata"] = {}
@@ -307,7 +353,11 @@ def evaluate(args):
         required.add("fold")
     rows, cluster, n = read_table(args.csv, required)
     if args.release:
-        if snapshot or {"full", "personalized", "selected"} & set(rows[0]):
+        if args.hours != 72:
+            raise ValueError("Released masks require --hours 72")
+        reserved_outputs = ("full", "personalized", "selected")
+        prefixes = tuple(name + "__rep" for name in reserved_outputs)
+        if snapshot or any(k in reserved_outputs or k.startswith(prefixes) for k in rows[0]):
             raise ValueError("Use --release only for burden labels without reserved output columns")
         attach_release(rows)
     y = numeric(rows, args.label, integer=snapshot)
@@ -329,13 +379,16 @@ def evaluate(args):
         scores = {}
         for k in models:
             pred = numeric(rows, k, integer=True)
-            report["results"][k], scores[k] = classification(y, pred, cluster, folds)
+            report["results"][k], scores[k] = classification(
+                y, pred, cluster, folds, integer_pooled=True)
     else:
         if n != len(rows):
             raise ValueError("Burden data require one row per participant")
         details, scores = burden_analysis(rows, y, models, args, protected)
         report.update(details)
-    report["comparisons"] = comparisons(scores, reference, alternatives, stream(args.seed, 1))
+    scale = 100 / len(y) if snapshot and args.average == "pooled" else 1.0
+    report["comparisons"] = comparisons(
+        scores, reference, alternatives, stream(args.seed, 1), scale=scale)
     return report
 
 

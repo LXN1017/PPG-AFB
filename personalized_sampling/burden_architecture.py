@@ -22,15 +22,16 @@ class Burden(nn.Module):
         self.blocks=nn.ModuleList([nn.TransformerEncoderLayer(d,cfg['attention_heads'],cfg['feedforward_dim'],cfg['dropout'],batch_first=True,activation='relu') for _ in range(cfg['encoder_layers'])])
         self.reg=nn.Linear(d,1)
     def forward(self,x,mask):
-        e=self.states(x)
+        e=self.states(x.masked_fill(mask==0,0))
         z=mask[:,:,None]*e+(1-mask[:,:,None])*self.missing+self.positions
         for block in self.blocks:z=block(z)
         return self.reg(z[:,-1]).squeeze(-1).sigmoid()
 
 @torch.jit.script
 def sampling_history(x:torch.Tensor, baseline:torch.Tensor, prior:torch.Tensor,
-                     weights:torch.Tensor, gamma:float, alpha:float, hard:bool,
-                     generator:Optional[torch.Generator]=None):
+                     weights:torch.Tensor, gamma:float, hard:bool,
+                     generator:Optional[torch.Generator]=None,
+                     strategy:str="personalized", quotas:Optional[torch.Tensor]=None):
     history=torch.zeros_like(prior)
     denominator=torch.zeros_like(prior)
     count=torch.zeros_like(prior)
@@ -40,10 +41,24 @@ def sampling_history(x:torch.Tensor, baseline:torch.Tensor, prior:torch.Tensor,
     hs=torch.jit.annotate(List[torch.Tensor],[])
     gs=torch.jit.annotate(List[torch.Tensor],[])
     for t in range(72):
-        smoothed=(alpha*prior+count*history)/(alpha+count)
-        p=torch.ones_like(prior) if t==0 else torch.sigmoid(
-            baseline+weights[0]*smoothed+weights[1]*gap/72.)
-        r=torch.bernoulli(p,generator=generator) if hard and t>0 else p
+        if strategy=="static":
+            smoothed=prior
+        elif strategy=="dynamic":
+            smoothed=history
+        else:
+            smoothed=(prior+count*history)/(1.+count)
+        score=baseline+weights[0]*smoothed+weights[1]*gap/72.
+        p=torch.ones_like(prior) if t==0 else torch.sigmoid(score)
+        if not hard or t==0:
+            r=p
+        elif quotas is None:
+            r=torch.bernoulli(p,generator=generator)
+        else:
+            # Sort the current fold only. Shuffle first to break score ties.
+            order=torch.randperm(p.numel(),device=p.device,generator=generator)
+            rank=torch.argsort(score[order],descending=True,stable=True)
+            r=torch.zeros_like(p)
+            r[order[rank[:int(quotas[t])]]]=1.
         masks.append(r)
         ps.append(p)
         hs.append(smoothed)
@@ -61,34 +76,46 @@ def sampling_history(x:torch.Tensor, baseline:torch.Tensor, prior:torch.Tensor,
 
 
 class Policy(nn.Module):
-    def __init__(self,gamma,alpha):
+    def __init__(self,gamma,alpha=1.,strategy="personalized"):
         super().__init__()
         self.gamma=float(gamma)
         self.alpha=float(alpha)
         if not 0 < self.gamma < 1:
             raise ValueError("gamma must be between 0 and 1")
-        if not math.isfinite(self.alpha) or self.alpha <= 0:
-            raise ValueError("alpha must be finite and positive")
+        if self.alpha != 1.:
+            raise ValueError("Equation (7) uses a unit prior strength")
+        if strategy not in ("personalized","static","dynamic"):
+            raise ValueError("Unknown sampling strategy")
+        self.strategy=strategy
+        self.n_features=len(cfg['clinical_features'])
         init=cfg['policy_initial_values']
         self.bias=nn.Parameter(torch.tensor(init['bias']))
-        self.w_clinical=nn.Parameter(torch.zeros(len(cfg['clinical_features'])))
-        self.w_prior=nn.Parameter(torch.zeros_like(self.w_clinical))
-        self.prior_bias=nn.Parameter(torch.zeros(()))
+        if strategy!="dynamic":
+            self.w_prior=nn.Parameter(torch.zeros(self.n_features))
+            self.prior_bias=nn.Parameter(torch.zeros(()))
         vals=torch.tensor([init['w_history'],init['w_gap']])
         self.raw=nn.Parameter(torch.log(torch.expm1(vals)))
 
-    def _sample(self,x,clinical,hard,generator=None):
-        if clinical.shape != (x.size(0),self.w_clinical.numel()) or not torch.all((clinical==0)|(clinical==1)):
-            raise ValueError("Expected five binary clinical features per participant")
-        c=clinical.to(dtype=self.w_clinical.dtype)
-        baseline=self.bias+c@self.w_clinical
-        prior=torch.sigmoid(self.prior_bias+c@self.w_prior)
-        return sampling_history(x.float(),baseline,prior,F.softplus(self.raw),
-                                self.gamma,self.alpha,hard,generator)
+    def _sample(self,x,clinical,hard,generator=None,quotas=None):
+        if x.ndim!=2 or x.size(1)!=72:
+            raise ValueError("Expected 72 candidate positions per participant")
+        if self.strategy=="dynamic":
+            prior=self.bias.new_zeros(x.size(0))
+        else:
+            if clinical.shape != (x.size(0),self.n_features) or not torch.all((clinical==0)|(clinical==1)):
+                raise ValueError("Expected five binary clinical features per participant")
+            c=clinical.to(dtype=self.w_prior.dtype)
+            prior=torch.sigmoid(self.prior_bias+c@self.w_prior)
+        return sampling_history(x.float(),self.bias,prior,F.softplus(self.raw),
+                                self.gamma,hard,generator,self.strategy,quotas)
 
     def forward(self,x,clinical):
         return self._sample(x,clinical,False)[1]
 
     @torch.no_grad()
-    def hard(self,x,clinical,*,generator=None):
-        return self._sample(x,clinical,True,generator)
+    def hard(self,x,clinical,*,generator=None,quotas=None):
+        if quotas is not None:
+            if (quotas.shape!=(72,) or quotas.dtype!=torch.long or quotas[0]!=len(x)
+                    or torch.any((quotas<0)|(quotas>len(x)))):
+                raise ValueError("Invalid fold-hour measurement quotas")
+        return self._sample(x,clinical,True,generator,quotas)

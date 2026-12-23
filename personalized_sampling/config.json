@@ -28,7 +28,9 @@
   "loss": "training-stratum-weighted MSE; kappa=Ntrain/(3*nstratum)",
   "missing_embedding": "learned independently of AF and non-AF; initialized to mean of full-model state embeddings at start of joint training",
   "clinical_features": ["hypertension", "age_ge_75", "copd", "prior_tia_or_stroke", "heart_failure"],
-  "policy": "learned clinical weights and activity prior; nonnegative history and gap weights; first time fixed on; soft training history and inputs; Bernoulli sampling at evaluation",
+  "policy": "clinical activity prior with unit strength; nonnegative history and gap weights; first measurement mandatory; soft training history and inputs; Bernoulli sampling at evaluation",
+  "inference_seed_start": 2042,
+  "inference_repetitions": 100,
   "policy_initial_values": {
     "bias": -0.6,
     "w_history": 0.6,

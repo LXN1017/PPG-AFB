@@ -1,148 +1,324 @@
+"""Train or replay held-out AF burden estimators on CPU."""
+import argparse
+import copy
+import csv
+import hashlib
+import json
+import math
+import os
+import random
+import time
 from pathlib import Path
-from burden_architecture import Burden, Policy
-import copy,json,math,time,random,sys,argparse,os
+
 import numpy as np
 import torch
 from torch import nn
-from torch.nn import functional as F
 
-if __name__=='__main__':
-    parser=argparse.ArgumentParser()
-    parser.add_argument('--alpha',type=float,required=True,help='Fixed prior strength for training and inference')
-    parser.add_argument('--benchmark',action='store_true')
-    args=parser.parse_args()
+from budgets import hourly_quotas, nonadaptive_mask, participant_budgets
+from burden_architecture import Burden, Policy, cfg
 
-torch.set_num_threads(2)
-torch.set_num_interop_threads(1)
-ROOT = Path(__file__).resolve().parents[1]
-OUT = Path(os.environ.get('AF_RERUN_OUTPUT', str(ROOT / 'run')))
-OUT.mkdir(parents=True, exist_ok=True)
-cfg = json.loads(Path(__file__).with_name('config.json').read_text(encoding='utf-8'))
-data = json.loads(Path(os.environ['AF_INPUT_JSON']).read_text(encoding='utf-8'))
-X=torch.tensor(data['x'],dtype=torch.long)
-Y=torch.tensor(data['y'],dtype=torch.float32)
-clinical=torch.tensor(data['clinical_features'],dtype=torch.float32)
-if clinical.shape != (len(X),len(cfg['clinical_features'])) or not torch.all((clinical==0)|(clinical==1)):
-    raise ValueError("Expected five binary clinical features per participant in config.json order")
-folds=np.array(data['fold'])
-groups=np.where(np.array(data['y'])<.05,0,np.where(np.array(data['y'])<=.20,1,2))
+
+class Cohort:
+    def __init__(self, path):
+        data = json.loads(path.read_text(encoding="utf-8-sig"))
+        ids = [str(key) for key in data["ids"]]
+        n = len(ids)
+        if (len(set(ids)) != n or any(not key or key != key.strip() for key in ids)
+                or any(not isinstance(k, (str, int)) for k in data["ids"])):
+            raise ValueError("Expected unique participant IDs")
+        # A fixed order makes seeded replay independent of input row order.
+        order = sorted(range(n), key=ids.__getitem__)
+        self.ids = [ids[i] for i in order]
+
+        def array(key, *shape):
+            values = torch.as_tensor(data[key], dtype=torch.float64)
+            if values.shape != (n, *shape) or not torch.isfinite(values).all():
+                raise ValueError(f"Invalid shape or nonfinite values in {key}")
+            return values[order]
+
+        x, c = array("x", 72), array("clinical_features", len(cfg["clinical_features"]))
+        if not all(torch.all((a == 0) | (a == 1)) for a in (x, c)):
+            raise ValueError("Expected binary snapshots and clinical indicators")
+        self.x, self.c = x.long(), c.float()
+        self.y = array("y")
+        if torch.any((self.y < 0) | (self.y > 1)):
+            raise ValueError("Expected reference burden fractions")
+        self.groups = (self.y >= .05).long() + (self.y > .20).long()
+        folds = array("fold")
+        if set(folds.tolist()) != set(range(1, 6)):
+            raise ValueError("Expected all five participant folds, numbered 1 to 5")
+        self.folds = folds.long()
+        assignments = json.dumps([self.ids, self.folds.tolist(), cfg["clinical_features"]])
+        self.split_hash = hashlib.sha256(assignments.encode()).hexdigest()
+
+    def split(self, fold):
+        test = self.folds == fold
+        val = self.folds == fold % 5 + 1
+        return tuple(torch.where(v)[0] for v in (~(test | val), val, test))
+
 
 def seed_all(seed):
-    random.seed(seed);np.random.seed(seed);torch.manual_seed(seed)
+    random.seed(seed)
+    np.random.seed(seed)
+    torch.manual_seed(seed)
+
+
+def rng(seed):
+    return torch.Generator().manual_seed(seed)
+
 
 def learning_rate(epoch):
-    if epoch<10:return (epoch+1)/10
-    return .5*(1+math.cos(math.pi*(epoch-10)/190))
+    warmup = cfg["warmup_epochs"]
+    if epoch < warmup:
+        return (epoch + 1) / warmup
+    phase = (epoch - warmup) / max(1, cfg["epochs"] - warmup - 1)
+    return .5 * (1 + math.cos(math.pi * phase))
 
-def fit(model,train_idx,val_idx,seed,policy=None,lam=0.,epochs=200,tag=''):
+
+def fit(data, fold, strategy, seed, *, initial=None, gamma=None, cost=0., counts=None,
+        epochs=None):
     seed_all(seed)
-    params=list(model.parameters())+(list(policy.parameters()) if policy is not None else [])
-    opt=torch.optim.AdamW(params,lr=cfg['learning_rate'],weight_decay=cfg['weight_decay'])
-    sch=torch.optim.lr_scheduler.LambdaLR(opt,learning_rate)
-    counts=np.bincount(groups[train_idx],minlength=3)
-    weights=torch.tensor([len(train_idx)/(3*counts[g]) for g in groups[train_idx]],dtype=torch.float32)
-    best=math.inf;wait=0;best_state=None;history=[]
-    start=time.time()
-    for epoch in range(epochs):
+    train, val, _ = data.split(fold)
+    model = Burden()
+    policy = None
+    if initial is not None:
+        model.load_state_dict(initial)
+        with torch.no_grad():
+            model.missing.copy_(model.states.weight.mean(0))
+        policy = Policy(gamma, strategy=strategy)
+    params = list(model.parameters())
+    if policy is not None:
+        params.extend(policy.parameters())
+    opt = torch.optim.AdamW(params, lr=cfg["learning_rate"], weight_decay=cfg["weight_decay"])
+    scheduler = torch.optim.lr_scheduler.LambdaLR(opt, learning_rate)
+    strata = data.groups[train]
+    sizes = torch.bincount(strata, minlength=3)
+    if not sizes.all():
+        raise ValueError("Every training split must contain all three burden strata")
+    weights = len(train) / (3. * sizes[strata])
+    train_rng = rng(seed)
+
+    def mask(idx, training):
+        if policy is not None:
+            if training:
+                return policy(data.x[idx], data.c[idx])
+            return policy.hard(data.x[idx], data.c[idx], generator=rng(seed))[0]
+        if counts is not None:
+            return nonadaptive_mask(strategy, counts[idx], train_rng if training else rng(seed))
+        return torch.ones_like(data.x[idx], dtype=torch.float32)
+
+    best, wait, state = math.inf, 0, None
+    for epoch in range(epochs or cfg["epochs"]):
         model.train()
-        if policy is not None:policy.train()
-        order=torch.randperm(len(train_idx));losses=[];grad=0.
-        for sl in order.split(cfg['batch_size']):
-            idx=train_idx[sl.numpy()];x,y,c=X[idx],Y[idx],clinical[idx]
-            p=torch.ones_like(x,dtype=torch.float32) if policy is None else policy(x,c)
-            pred=model(x,p)
-            loss=(weights[sl]*(pred-y).square()).mean()+lam*p.mean()
-            opt.zero_grad();loss.backward()
-            if policy is not None:grad=max(grad,float(torch.sqrt(sum(q.grad.square().sum() for q in policy.parameters()))))
-            nn.utils.clip_grad_norm_(params,cfg['clip_norm']);opt.step();losses.append(float(loss.detach()))
-        sch.step();model.eval()
+        if policy is not None:
+            policy.train()
+        for batch in torch.randperm(len(train)).split(cfg["batch_size"]):
+            idx = train[batch]
+            p = mask(idx, True)
+            error = model(data.x[idx], p) - data.y[idx].float()
+            loss = (weights[batch] * error.square()).mean() + cost * p.mean()
+            opt.zero_grad()
+            loss.backward()
+            nn.utils.clip_grad_norm_(params, cfg["clip_norm"], error_if_nonfinite=True)
+            opt.step()
+        scheduler.step()
+        model.eval()
+        if policy is not None:
+            policy.eval()
         with torch.no_grad():
-            vx,vy,vc=X[val_idx],Y[val_idx],clinical[val_idx]
-            if policy is None:
-                mask=torch.ones_like(vx,dtype=torch.float32);soft=mask
-            else:
-                rng=torch.Generator(device=vx.device).manual_seed(seed)
-                mask=policy.hard(vx,vc,generator=rng)[0];soft=policy(vx,vc)
-            vp=model(vx,mask);mse=float((vp-vy).square().mean());rate=float(mask.mean())
-            score=mse+(cfg['selection_cost_weight']*rate if policy is not None else 0)
-            record={'epoch':epoch+1,'train_loss':float(np.mean(losses)),'val_mse_hard':mse,'val_mae_hard':float((vp-vy).abs().mean()),'val_count_hard':rate*72,'val_mean_soft':float(soft.mean()),'score':score,'policy_grad_norm':grad}
-            history.append(record)
-        if score<best-1e-10:
-            best=score;wait=0;best_state={'model':copy.deepcopy(model.state_dict()),'policy':copy.deepcopy(policy.state_dict()) if policy is not None else None,'record':record}
-        else:wait+=1
-        if (epoch+1)%20==0:print(json.dumps({'tag':tag,**record,'seconds':round(time.time()-start,1)}),flush=True)
-        if wait>=cfg['early_stop_patience']:break
-    model.load_state_dict(best_state['model'])
-    if policy is not None:policy.load_state_dict(best_state['policy'])
-    return best_state,history,counts.tolist()
-
-def causality_check(policy,x,c):
-    def replay(values):
-        rng=torch.Generator(device=x.device).manual_seed(torch.initial_seed())
-        return policy.hard(values,c,generator=rng)
-    original=replay(x)
-    changed=x.clone();changed[original[0]==0]=1-changed[original[0]==0]
-    flipped=replay(changed)
-    hidden_invariant=all(torch.equal(a,b) for a,b in zip(original,flipped))
-    future=x.clone();future[:,35:]=1-future[:,35:]
-    prefix=replay(future)
-    future_invariant=all(torch.equal(a[:,:36],b[:,:36]) for a,b in zip(original,prefix))
-    assert hidden_invariant and future_invariant
-    return {'skipped_values_hidden':hidden_invariant,'future_values_hidden':future_invariant}
-
-def run(alpha,benchmark=False):
-    if not math.isfinite(alpha) or alpha <= 0:
-        raise ValueError("alpha must be finite and positive")
-    print(json.dumps({'runtime':sys.version,'torch':torch.__version__,'device':'CPU','threads':torch.get_num_threads()}),flush=True)
-    (OUT/'runtime.json').write_text(json.dumps({'python':sys.version,'torch':torch.__version__,'device':'CPU','threads':2},indent=2))
-    records=[];selection=[];all_traces=[]
-    for test in range(1,6):
-        val=test%5+1;tr=np.flatnonzero((folds!=test)&(folds!=val));va=np.flatnonzero(folds==val);te=np.flatnonzero(folds==test)
-        seed=41+test;fd=OUT/f'fold_{test}';fd.mkdir(exist_ok=True)
-        seed_all(seed);model=Burden()
-        if benchmark:
-            start=time.time();fit(model,tr,va,seed,epochs=3,tag='benchmark_full');policy=Policy(.9,alpha);fit(model,tr,va,seed,policy,.01,epochs=3,tag='benchmark_joint');print('BENCHMARK_SECONDS',time.time()-start,flush=True);return
-        if (fd/'full.pt').exists():
-            full=torch.load(fd/'full.pt',weights_only=False);model.load_state_dict(full['model'])
+            selected = mask(val, False)
+            mse = float((model(data.x[val], selected) - data.y[val]).square().mean())
+            rate = float(selected.mean())
+            score = mse + (cfg["selection_cost_weight"] * rate if policy is not None else 0)
+        if not math.isfinite(score):
+            raise ValueError("Nonfinite validation objective")
+        if score < best - 1e-10:
+            best, wait = score, 0
+            state = dict(model=copy.deepcopy(model.state_dict()), seed=seed,
+                         epoch=epoch + 1, score=score, val_mse=mse, val_rate=rate)
+            if policy is not None:
+                state.update(policy=copy.deepcopy(policy.state_dict()), gamma=gamma,
+                             alpha=policy.alpha, sampling_cost=cost)
+            if counts is not None:
+                state["budget"] = int(counts.sum())
         else:
-            full,hist,counts=fit(model,tr,va,seed,tag=f'{test}/full')
-            torch.save(full,fd/'full.pt');(fd/'full_history.json').write_text(json.dumps(hist));print('FULL_DONE',test,full['record'],flush=True)
-        candidates=[]
-        for gamma in cfg['gamma_candidates']:
-            for lam in cfg['lambda_candidates']:
-                tag=f'g{gamma}_l{lam}_a{alpha}';file=fd/f'{tag}.pt'
-                seed_all(seed+1000);m=Burden();m.load_state_dict(full['model'])
-                with torch.no_grad():m.missing.copy_(m.states.weight.mean(0))
-                pol=Policy(gamma,alpha)
-                if file.exists():
-                    st=torch.load(file,weights_only=False)
-                else:
-                    st,hist,counts=fit(m,tr,va,seed+1000,pol,lam,tag=f'{test}/{tag}')
-                    st.update({'gamma':gamma,'lambda':lam,'alpha':alpha,'train_stratum_counts':counts})
-                    torch.save(st,file);(fd/f'{tag}_history.json').write_text(json.dumps(hist));print('CANDIDATE_DONE',test,tag,st['record'],flush=True)
-                candidates.append({'gamma':gamma,'lambda':lam,'alpha':alpha,'file':str(file),'score':st['record']['score'],'best_epoch':st['record']['epoch'],'validation':st['record']})
-        choice=min(candidates,key=lambda c:(c['score'],c['lambda'],c['gamma']))
-        chosen=torch.load(choice['file'],weights_only=False)
-        m=Burden();m.load_state_dict(chosen['model']);m.eval();pol=Policy(chosen['gamma'],chosen['alpha']);pol.load_state_dict(chosen['policy']);pol.eval();model.eval()
-        checks=causality_check(pol,X[te],clinical[te])
-        with torch.no_grad():
-            rng=torch.Generator(device=X.device).manual_seed(seed)
-            mask,p,hs,gs=pol.hard(X[te],clinical[te],generator=rng)
-            full_pred=model(X[te],torch.ones_like(X[te],dtype=torch.float32));adaptive=m(X[te],mask)
-            diagnostic=m(X[te],torch.ones_like(X[te],dtype=torch.float32))
-            soft=pol(X[te],clinical[te]);soft_pred=m(X[te],soft)
-        weights=F.softplus(pol.raw).detach().tolist()
-        selection.append({'test_fold':test,'validation_fold':val,'train_n':len(tr),'val_n':len(va),'test_n':len(te),'selected':choice,'candidates':candidates,'policy_values':{'bias':float(pol.bias.detach()),'w_clinical':pol.w_clinical.detach().tolist(),'w_prior':pol.w_prior.detach().tolist(),'prior_bias':float(pol.prior_bias.detach()),'w_history':weights[0],'w_gap':weights[1]},'checks':checks})
-        for j,idx in enumerate(te):
-            records.append({'id':data['ids'][idx],'fold':test,'label':float(data['y'][idx]),'full_prediction':float(full_pred[j]),'adaptive_prediction':float(adaptive[j]),'joint_model_full_input_prediction':float(diagnostic[j]),'soft_prediction':float(soft_pred[j]),'sampling_count':int(mask[j].sum()),'soft_weight_sum':float(soft[j].sum()),'mask':mask[j].int().tolist(),'snapshot':data['x'][idx]})
-            for t in range(72):all_traces.append([data['ids'][idx],test,t+1,float(hs[j,t]),float(gs[j,t]),float(p[j,t]),int(mask[j,t]),int(X[idx,t]) if mask[j,t] else None])
-        (fd/'selection.json').write_text(json.dumps(selection[-1],ensure_ascii=False,indent=2),encoding='utf-8')
-        print('FOLD_DONE',test,'n',len(te),'mean_count',float(mask.sum(1).mean()),flush=True)
-    records.sort(key=lambda x:x['id'])
-    (OUT/'predictions.json').write_text(json.dumps(records,ensure_ascii=False,indent=2),encoding='utf-8')
-    (OUT/'selection.json').write_text(json.dumps(selection,ensure_ascii=False,indent=2),encoding='utf-8')
-    (OUT/'decision_trace.json').write_text(json.dumps(all_traces,ensure_ascii=False),encoding='utf-8')
-    print('TRAINING_COMPLETE',len(records),flush=True)
+            wait += 1
+            if wait >= cfg["early_stop_patience"]:
+                break
+    return state
 
-if __name__=='__main__':
-    run(args.alpha,args.benchmark)
+
+def validate_full_folds(data, directory):
+    with (directory.parent / "full_oof.csv").open(encoding="utf-8-sig", newline="") as stream:
+        released = sorted((row["id"], int(row["fold"])) for row in csv.DictReader(stream))
+    if released != list(zip(data.ids, data.folds.tolist())):
+        raise ValueError("Supplied IDs and folds do not match the full-sampling release")
+
+
+def load_full(path):
+    """Load the released FullEncoder tensors into the equivalent Burden layers."""
+    weights = torch.load(path, map_location="cpu", weights_only=True)
+    keys = {"state.weight": "states.weight", "position": "positions"}
+    state = {keys.get(k, k.replace("transformer.layers.", "blocks.").replace("head.", "reg.")): v
+             for k, v in weights.items()}
+    if len(state) != len(weights) or not all(torch.isfinite(t).all() for t in state.values()):
+        raise ValueError("Invalid full-sampling weights")
+    Burden().load_state_dict(state, strict=True)
+    return state
+
+
+def checkpoint(data, args, fold, strategy, *, initial=None, counts=None):
+    identity = dict(split_hash=data.split_hash, test_fold=fold, strategy=strategy)
+    filename = Path(f"fold_{fold}") / f"{strategy}.pt"
+    seed = cfg["fold_seeds"][fold - 1]
+    if args.evaluate_only:
+        state = torch.load(args.evaluate_only / filename, map_location="cpu", weights_only=True)
+        if any(state.get(k) != v for k, v in identity.items()):
+            raise ValueError(f"Checkpoint split or strategy mismatch in {filename}")
+        if counts is not None and state.get("budget") != int(counts.sum()):
+            raise ValueError(f"Checkpoint budget mismatch in {filename}")
+        return state
+
+    if strategy == "full" and args.full_weights:
+        path = args.full_weights / f"fold_{fold}.pt"
+        state = dict(model=load_full(path), source_sha256=hashlib.sha256(path.read_bytes()).hexdigest())
+    elif initial is None:
+        state = fit(data, fold, strategy, seed, counts=counts)
+    else:
+        state, trials = None, []
+        for gamma in cfg["gamma_candidates"]:
+            for cost in cfg["lambda_candidates"]:
+                candidate = fit(data, fold, strategy, seed + 1000, initial=initial,
+                                gamma=gamma, cost=cost)
+                trials.append({k: v for k, v in candidate.items() if k not in ("model", "policy")})
+                key = (candidate["score"], cost, gamma)
+                if state is None or key < (state["score"], state["sampling_cost"], state["gamma"]):
+                    state = candidate
+        state["trials"] = trials
+    state.update(identity)
+    with (args.output / filename).open("xb") as file:
+        torch.save(state, file)
+    return state
+
+
+def restore(state):
+    model = Burden().eval()
+    model.load_state_dict(state["model"], strict=True)
+    policy = None
+    if state["strategy"] in ("personalized", "static", "dynamic"):
+        policy = Policy(state["gamma"], state["alpha"], state["strategy"]).eval()
+        policy.load_state_dict(state["policy"], strict=True)
+    for module in (model, policy):
+        if module is not None and any(not torch.isfinite(v).all() for v in module.state_dict().values()):
+            raise ValueError("Nonfinite checkpoint tensors")
+    return model, policy
+
+
+def streams():
+    return [rng(cfg["inference_seed_start"] + r) for r in range(cfg["inference_repetitions"])]
+
+
+@torch.no_grad()
+def evaluate(data, rows, idx, state, generators, *, counts=None, quotas=None):
+    model, policy = restore(state)
+    x, c = data.x[idx], data.c[idx]
+    name = state["strategy"]
+    if quotas is not None:
+        name += "_matched"
+    hour_totals = torch.zeros(72, dtype=torch.float64)
+    for r, generator in enumerate(generators, 1):
+        if policy is not None:
+            mask = policy.hard(x, c, generator=generator, quotas=quotas)[0]
+        elif counts is not None:
+            mask = nonadaptive_mask(name, counts[idx], generator)
+        else:
+            mask = torch.ones_like(x, dtype=torch.float32)
+        hour_totals += mask.sum(0)
+        predictions = model(x, mask)
+        suffix = f"__rep{r}" if len(generators) > 1 else ""
+        count_name = "selected" if name == "personalized" else name + "_count"
+        for i, pred, total in zip(idx.tolist(), predictions.tolist(), mask.sum(1).tolist()):
+            rows[i][name + suffix] = pred
+            if name != "full":
+                rows[i][count_name + suffix] = int(total)
+    return hour_totals / len(generators)
+
+
+def run(args):
+    data = Cohort(args.input)
+    if args.full_weights:
+        validate_full_folds(data, args.full_weights)
+    if args.comparisons and not len(data.ids) <= args.budget <= 72 * len(data.ids):
+        raise ValueError("Comparison budget must allow 1 to 72 measurements per participant")
+    if args.benchmark:
+        start = time.monotonic()
+        full = fit(data, 1, "full", 42, epochs=3)
+        fit(data, 1, "personalized", 1042, initial=full["model"], gamma=.9, cost=.01, epochs=3)
+        print("Benchmark seconds", time.monotonic() - start)
+        return
+
+    if args.output is None:
+        raise ValueError("Specify an empty output directory via --output or AF_RERUN_OUTPUT")
+    out = args.output.resolve()
+    if out.is_relative_to(Path(__file__).resolve().parents[1]):
+        raise ValueError("Select an output directory outside the repository")
+    out.mkdir(parents=True, exist_ok=True)
+    if any(out.iterdir()):
+        raise FileExistsError(f"Output directory is not empty: {out}")
+    rows = [dict(id=key, fold=int(data.folds[i]), reference=float(data.y[i]))
+            for i, key in enumerate(data.ids)]
+    means = []
+    ablations = {}
+    strategies = ["personalized", "static", "dynamic"] if args.comparisons else ["personalized"]
+    generators = {s: streams() for s in strategies}
+    for fold in range(1, 6):
+        if not args.evaluate_only:
+            (out / f"fold_{fold}").mkdir()
+        _, _, idx = data.split(fold)
+        full = checkpoint(data, args, fold, "full")
+        evaluate(data, rows, idx, full, [None])
+        for strategy in strategies:
+            state = checkpoint(data, args, fold, strategy, initial=full["model"])
+            hourly = evaluate(data, rows, idx, state, generators[strategy])
+            if strategy == "personalized":
+                means.append(hourly)
+            else:
+                ablations[fold, strategy] = state
+        print("Held-out fold", fold, flush=True)
+
+    if args.comparisons:
+        sizes = [len(data.split(k)[2]) for k in range(1, 6)]
+        quotas = hourly_quotas(torch.stack(means), sizes, args.budget)
+        counts = participant_budgets(len(rows), args.budget, cfg["fold_seeds"][0])
+        random_streams = streams()
+        for fold in range(1, 6):
+            _, _, idx = data.split(fold)
+            for name in ("static", "dynamic"):
+                evaluate(data, rows, idx, ablations.pop((fold, name)), [rng(cfg["fold_seeds"][fold - 1])],
+                         quotas=quotas[fold - 1])
+            for name in ("uniform", "random"):
+                state = checkpoint(data, args, fold, name, counts=counts)
+                evaluate(data, rows, idx, state, random_streams if name == "random" else [None],
+                         counts=counts)
+    with (out / "repeated.csv").open("x", encoding="utf-8", newline="") as file:
+        writer = csv.DictWriter(file, fieldnames=list(rows[0]))
+        writer.writeheader()
+        writer.writerows(rows)
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--input", type=Path, default=os.environ.get("AF_INPUT_JSON"))
+    parser.add_argument("--output", type=Path, default=os.environ.get("AF_RERUN_OUTPUT"))
+    parser.add_argument("--alpha", type=float, choices=[1.], default=1.)
+    parser.add_argument("--comparisons", action="store_true", help="Include IV-K and IV-L")
+    parser.add_argument("--budget", type=int, default=2982, help="Fixed cohort budget for IV-K/L")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--benchmark", action="store_true")
+    mode.add_argument("--evaluate-only", type=Path, help="Replay a saved training directory")
+    mode.add_argument("--full-weights", type=Path, help="Initialize from full_sampling/weights")
+    args = parser.parse_args()
+    if not args.input:
+        parser.error("Specify --input or AF_INPUT_JSON")
+    torch.set_num_threads(2)
+    run(args)

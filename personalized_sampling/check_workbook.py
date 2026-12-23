@@ -1,7 +1,7 @@
-"""Check stored masks and predictions. No fitted policy is used."""
+"""Validate saved masks and predictions, optionally replaying one Bernoulli draw."""
 import argparse
+import hashlib
 import json
-from collections import defaultdict
 from pathlib import Path
 import sys
 
@@ -12,35 +12,55 @@ sys.path.insert(0, str(ROOT.parent))
 from release_io import aligned, binary72, fraction, metrics, predictions, snapshots
 
 
-def audit_second_hour(public, inputs):
-    # At hour two the gap and previous measurement count are both one.
+def read_inputs(public, inputs):
     fields = json.loads((ROOT / "config.json").read_text(encoding="utf-8"))["clinical_features"]
-    rows = aligned(inputs, public)
-    use_features = any(field in rows[0] for field in fields)
-    if not use_features and "hatch" not in rows[0]:
-        raise ValueError("Missing clinical features")
-    decisions = defaultdict(list)
-    for row, src in zip(public.values(), rows):
-        if use_features:
-            clinical = tuple(src.get(name) for name in fields)
-            if any(value not in ("0", "1") for value in clinical):
-                raise ValueError("Expected five binary clinical features")
-        else:
-            # Archived score-only inputs use the original grouping.
-            clinical = float(src["hatch"])
-            if not clinical.is_integer() or not 0 <= clinical <= 7:
-                raise ValueError("Invalid HATCH score")
-        key = (row["fold"], clinical, snapshots(src)[0])
-        decisions[key].append(row["selected_72"][1])
-    inconsistent = [x for x in decisions.values() if len(set(x)) > 1]
-    minimum = sum(min(x.count("0"), x.count("1")) for x in inconsistent)
-    print(f"Hour 2 within-fold groups {len(decisions)}, conflicts {len(inconsistent)}, "
-          f"participants in conflicting groups {sum(map(len, inconsistent))}, "
-          f"minimum inconsistent decisions {minimum}")
-    return minimum
+    records = {}
+    for src in aligned(inputs, public, "fold", *fields):
+        clinical = [src[name] for name in fields]
+        if any(value not in ("0", "1") for value in clinical):
+            raise ValueError("Expected five binary clinical features")
+        records[src["id"]] = (list(map(int, snapshots(src))), list(map(int, clinical)))
+    print("Validated input IDs, folds, clinical indicators and hourly snapshots.")
+    return records
 
 
-def check(path, full, inputs=None, references=None):
+def replay(public, records, weights, seed):
+    import torch
+    from personalized_sampling.burden_architecture import Policy, cfg
+
+    ids = sorted(public)
+    folds = [int(public[key]["fold"]) for key in ids]
+    assignments = json.dumps([ids, folds, cfg["clinical_features"]])
+    split_hash = hashlib.sha256(assignments.encode()).hexdigest()
+    # The training evaluator advances one generator through the five test folds.
+    generator = torch.Generator(device="cpu").manual_seed(seed)
+    participants = decisions = 0
+    for fold in range(1, 6):
+        path = Path(weights) / f"fold_{fold}" / "personalized.pt"
+        state = torch.load(path, map_location="cpu", weights_only=True)
+        if (state.get("test_fold") != fold or state.get("strategy") != "personalized"
+                or state.get("split_hash", split_hash) != split_hash):
+            raise ValueError(f"Checkpoint split or strategy mismatch in {path}")
+        policy = Policy(state["gamma"], state["alpha"], state["strategy"]).eval()
+        policy.load_state_dict(state["policy"], strict=True)
+        if any(not torch.isfinite(v).all() for v in policy.state_dict().values()):
+            raise ValueError(f"Nonfinite policy parameters in {path}")
+        keys = [key for key, f in zip(ids, folds) if f == fold]
+        x = torch.tensor([records[k][0] for k in keys], dtype=torch.long)
+        c = torch.tensor([records[k][1] for k in keys], dtype=torch.float32)
+        saved = torch.tensor([list(map(int, public[k]["selected_72"])) for k in keys])
+        different = policy.hard(x, c, generator=generator)[0] != saved
+        participants += int(different.any(dim=1).sum())
+        decisions += int(different.sum())
+    if decisions:
+        raise SystemExit(f"Bernoulli replay with seed {seed} and supplied weights differs "
+                         f"from saved masks for {participants} participants ({decisions} decisions).")
+    print(f"Bernoulli replay with seed {seed} matches all {len(public)} saved masks.")
+
+
+def check(path, full, inputs=None, references=None, weights=None, seed=2042):
+    if weights is not None and inputs is None:
+        raise ValueError("--weights requires --inputs")
     public, _, saved = predictions(path, "reported_prediction", "selected_72")
     full_rows = aligned(full, public, "fold", "full_prediction")
     fraction(full_rows, "full_prediction")
@@ -53,10 +73,12 @@ def check(path, full, inputs=None, references=None):
     if references is not None:
         print("Saved personalized predictions")
         metrics(references, public, saved)
-    if inputs is not None and audit_second_hour(public, inputs):
-        raise SystemExit("Deterministic policy consistency check failed at hour 2.")
-    if inputs is None:
-        print("Policy consistency not checked. Supply --inputs for the hour 2 audit.")
+    if inputs is not None:
+        records = read_inputs(public, inputs)
+        if weights is not None:
+            replay(public, records, weights, seed)
+    if weights is None:
+        print("Masks not replayed. Supply --inputs and --weights for seeded replay.")
 
 
 if __name__ == "__main__":
@@ -64,6 +86,10 @@ if __name__ == "__main__":
     parser.add_argument("csv", nargs="?", type=Path, default=ROOT / "workbook_personalized.csv")
     parser.add_argument("--full", type=Path, default=ROOT.parent / "full_sampling" / "full_oof.csv")
     parser.add_argument("--references", type=Path, help="External CSV with id and reference")
-    parser.add_argument("--inputs", type=Path, help="External CSV with id, clinical indicators and snapshot_72 or h01 to h72")
+    parser.add_argument("--inputs", type=Path, help="CSV with id, fold, five clinical indicators and snapshot_72 or h01 to h72")
+    parser.add_argument("--weights", type=Path, help="Training output directory with fold_N/personalized.pt")
+    parser.add_argument("--seed", type=int, default=2042, help="Seed for one cross-fold replay (default: 2042)")
     args = parser.parse_args()
-    check(args.csv, args.full, args.inputs, args.references)
+    if args.weights is not None and args.inputs is None:
+        parser.error("--weights requires --inputs")
+    check(args.csv, args.full, args.inputs, args.references, args.weights, args.seed)

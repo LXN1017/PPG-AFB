@@ -65,5 +65,5 @@ def snapshots(row):
 def metrics(path, public, values):
     y = fraction(aligned(path, public, "reference"), "reference")
     e = values - y
-    pcc = np.corrcoef(values, y)[0, 1] if y.std() and values.std() else np.nan
+    pcc = np.corrcoef(values, y)[0, 1] if np.ptp(y) and np.ptp(values) else np.nan
     print(f"MAE {abs(e).mean():.8f}, RMSE {np.sqrt((e**2).mean()):.8f}, PCC {pcc:.6f}")
