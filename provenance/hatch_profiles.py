@@ -1,4 +1,3 @@
-"""Draw five-indicator test profiles conditional on HATCH scores."""
 import argparse
 import itertools
 import json
@@ -15,7 +14,6 @@ from provenance import FEATURES, POINTS, SOURCE
 
 
 def draw_profiles(data, seed=42):
-    """Draw one compatible profile per score, with no access to labels or outcomes."""
     if "clinical_features" in data:
         raise ValueError("Input already contains clinical features")
     ids = [str(i) for i in data["ids"]]
@@ -28,7 +26,6 @@ def draw_profiles(data, seed=42):
         choices[score].append(bits)
     rng = np.random.default_rng(np.random.PCG64(seed))
     profiles = [None] * len(ids)
-    # Sorting makes the draw stable if the same input rows are reordered.
     for i in sorted(range(len(ids)), key=ids.__getitem__):
         s = scores[i]
         if (type(s) not in (int, float) or not math.isfinite(s) or s not in choices):
@@ -40,7 +37,7 @@ def draw_profiles(data, seed=42):
 
 
 def main():
-    parser = argparse.ArgumentParser(description=__doc__)
+    parser = argparse.ArgumentParser()
     parser.add_argument("input", type=Path, help="Private cohort JSON with ids and hatch")
     parser.add_argument("output", type=Path, help="New private JSON outside the repository")
     parser.add_argument("--seed", type=int, default=42)
@@ -50,7 +47,6 @@ def main():
     data = draw_profiles(json.loads(args.input.read_text(encoding="utf-8-sig")), args.seed)
     with args.output.open("x", encoding="utf-8") as f:
         json.dump(data, f, allow_nan=False)
-    print(f"Drew {len(data['ids'])} five-factor profiles with seed {args.seed}.")
 
 
 if __name__ == "__main__":

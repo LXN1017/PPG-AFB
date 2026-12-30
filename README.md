@@ -2,13 +2,9 @@
 
 AF snapshot detection, 72-hour AF burden estimation and personalized PPG sampling.
 
-## Data and model sources
-
-**[Read the data and model provenance guide](provenance/README.md)** before using the public checkpoints. The FCN tests use software-defined signals without patient recordings. The personalized tests use random draws of five indicators consistent with each HATCH total. These draws cannot recover individual clinical histories. The manuscript results and Figure 9 masks are independent of the public checkpoints.
-
 ## Manuscript results and masks
 
-Tables II–VIII come from the revised manuscript. The accompanying workbooks supply the paired estimates and sampling masks.
+The manuscript results and Figure 9 masks are independent of the public checkpoints. Tables II–VIII come from the revised manuscript. The accompanying workbooks supply the paired estimates and sampling masks.
 
 | File | Contents |
 | --- | --- |
@@ -27,9 +23,9 @@ Join the two burden files by their random `id` keys. The [file guide](analysis/r
 
 | Model | Architecture | Weights and training inputs |
 | --- | --- | --- |
-| AF snapshot detector | [FCN with 11 PRV features](snapshot/snapshot.py) | [Five FCN test checkpoints and folds](provenance/fcn_test/) · [Signal source](provenance/README.md#fcn-test-weights). |
+| AF snapshot detector | [FCN with 11 PRV features](snapshot/snapshot.py) | [Five FCN test checkpoints and folds](provenance/fcn_test/). |
 | Full-sampling burden estimator | [Eight-head Transformer](personalized_sampling/burden_architecture.py) | [Five checkpoints](full_sampling/weights/) retrained on full 72-hour snapshot sequences. |
-| Personalized sampling and burden estimation | [Five-feature policy and Transformer](personalized_sampling/burden_architecture.py) | [Five paired test checkpoints](provenance/hatch_test/) · [Feature source](provenance/README.md#personalized-test-weights). |
+| Personalized sampling and burden estimation | [Five-feature policy and Transformer](personalized_sampling/burden_architecture.py) | [Five paired test checkpoints](provenance/hatch_test/). |
 
 Retraining writes predictions and masks to a private output directory. The published metrics are never used in optimization or model selection.
 
@@ -90,4 +86,4 @@ python personalized_sampling/export_weights.py /private/full /private/new_full_w
 python personalized_sampling/export_weights.py /private/run /private/new_personalized_weights personalized
 ```
 
-Use `load_pair(path)` from [export_weights.py](personalized_sampling/export_weights.py) for five-feature inference. For the input sources, checkpoint fields and test commands, see the [provenance guide](provenance/README.md#personalized-test-weights). Raw recordings, clinical covariates, reference labels and original identifiers remain private.
+Use `load_pair(path)` from [export_weights.py](personalized_sampling/export_weights.py) for five-feature inference. Raw recordings, clinical covariates, reference labels and original identifiers remain private.

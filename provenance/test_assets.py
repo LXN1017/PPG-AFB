@@ -1,4 +1,4 @@
-"""Check the source records, HATCH profile draws and paired test checkpoints."""
+"""Check the source records and paired test checkpoints."""
 import json
 from pathlib import Path
 from tempfile import TemporaryDirectory

@@ -28,7 +28,7 @@ python analysis/paired_statistics.py snapshot private/oof.csv fcn
 
 ## FCN test weights
 
-The [signal source and fold guide](../provenance/README.md#fcn-test-weights) describes the [five test checkpoints and their matching folds](../provenance/fcn_test/). For MIMIC-IV evaluation, train on the corresponding source records.
+For MIMIC-IV evaluation, train on the corresponding source records.
 
 ## Cross-dataset evaluation
 

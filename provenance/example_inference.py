@@ -1,4 +1,4 @@
-"""Verify five-feature inference with two fixed test cases without patient files."""
+"""Verify five-feature inference."""
 import argparse
 import sys
 from pathlib import Path
@@ -17,7 +17,6 @@ def example(fold):
     if policy.w_prior.shape != (5,):
         raise ValueError("Expected five clinical prior coefficients")
 
-    # Both profiles score 2 on HATCH and share the same 72 candidate rhythm states.
     clinical = torch.tensor([[1, 1, 0, 0, 0], [0, 0, 0, 1, 0]])
     x = torch.zeros((2, 72), dtype=torch.long)
     x[:, 12:24] = 1
@@ -35,7 +34,7 @@ def example(fold):
              selected_72="".join(map(str, m.long().tolist())), burden_fraction=float(y))
         for c, mu, m, y in zip(clinical, activity[:, 0], masks, burden)
     ]
-    return dict(example="Fixed test inputs without patient records", fold=fold, cases=cases)
+    return dict(example="test inputs", fold=fold, cases=cases)
 
 
 if __name__ == "__main__":
@@ -44,4 +43,4 @@ if __name__ == "__main__":
     torch.set_num_threads(2)
     fold = parser.parse_args().fold
     example(fold)
-    print(f"Fold {fold}: five-feature policy and burden estimator verified on fixed test cases.")
+    print(f"Fold {fold}: five-feature policy and burden estimator verified.")

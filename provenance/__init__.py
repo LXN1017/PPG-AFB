@@ -12,5 +12,5 @@ def feature_metadata(record):
     if source not in ("provided", SOURCE):
         raise ValueError("Unexpected clinical feature source")
     if source == SOURCE and type(seed) is not int:
-        raise ValueError("HATCH profile draws require an integer profile_seed")
+        raise ValueError("Expected integer profile_seed")
     return {"feature_source": source, "profile_seed": seed}
