@@ -26,10 +26,6 @@ python snapshot/snapshot.py replay-oof private/features.csv private/oof_models p
 python analysis/paired_statistics.py snapshot private/oof.csv fcn
 ```
 
-## FCN test weights
-
-For MIMIC-IV evaluation, train on the corresponding source records.
-
 ## Cross-dataset evaluation
 
 Train one FCN on the source training participants, select the checkpoint by source validation BCE and predict the independent target directly. Use disjoint source and target pseudonyms. Provide a CSV with header `id,partition` and one row per source participant, using `train` or `validation` for the 4:1 split. Without `--partition`, the script splits sorted participant IDs 4:1 using seed 42. Supply the original split to replay a specific training protocol. Both the partition and checkpoint are saved in the models directory.

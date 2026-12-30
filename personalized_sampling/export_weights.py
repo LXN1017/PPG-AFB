@@ -1,4 +1,4 @@
-"""Export tensors and the five-feature input specification without individual records."""
+"""Export tensors and the five-feature input specification."""
 import argparse
 from pathlib import Path
 

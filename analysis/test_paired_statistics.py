@@ -1,4 +1,4 @@
-"""Small algebraic checks. No clinical files, identifiers or saved study estimates."""
+"""Small algebraic checks."""
 import json
 from io import StringIO
 from itertools import product

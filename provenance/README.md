@@ -6,8 +6,6 @@ The [estimates](../analysis/results/burden/) come from the supplied workbook. Th
 
 ## Verification
 
-Run the following commands from the repository root to check the test files.
-
 ```sh
 python -m unittest provenance.test_assets
 python provenance/example_inference.py --fold 1

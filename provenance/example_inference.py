@@ -34,7 +34,7 @@ def example(fold):
              selected_72="".join(map(str, m.long().tolist())), burden_fraction=float(y))
         for c, mu, m, y in zip(clinical, activity[:, 0], masks, burden)
     ]
-    return dict(example="test inputs", fold=fold, cases=cases)
+    return dict(example="test", fold=fold, cases=cases)
 
 
 if __name__ == "__main__":

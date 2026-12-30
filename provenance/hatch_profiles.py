@@ -43,7 +43,7 @@ def main():
     parser.add_argument("--seed", type=int, default=42)
     args = parser.parse_args()
     if args.output.resolve().is_relative_to(Path(__file__).resolve().parents[1]):
-        parser.error("Keep the private test file outside the repository")
+        parser.error("Keep the private file outside the repository")
     data = draw_profiles(json.loads(args.input.read_text(encoding="utf-8-sig")), args.seed)
     with args.output.open("x", encoding="utf-8") as f:
         json.dump(data, f, allow_nan=False)

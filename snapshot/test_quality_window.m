@@ -1,5 +1,5 @@
 function test_quality_window
-% Exercise the score mappings and each component-removal mode on a test signal.
+% Exercise the score mappings and each component-removal mode.
 t=(0:5999)'/200;
 raw=sin(2*pi*1.1*t)+0.08*sin(2*pi*2.2*t);
 v=quality_window(raw);

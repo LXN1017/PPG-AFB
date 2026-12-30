@@ -1,4 +1,3 @@
-"""Check the source records and paired test checkpoints."""
 import json
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -22,7 +21,7 @@ class ProvenanceTests(unittest.TestCase):
                 feature_metadata(record)
         self.assertEqual(feature_metadata({}), {"feature_source": "provided", "profile_seed": None})
 
-    def test_fcn_software_signals(self):
+    def test_fcn(self):
         root = Path(__file__).resolve().parent / "fcn_test"
         table = root / "folds.csv"
         self.assertEqual(table.read_text(encoding="utf-8").splitlines()[0], "id,fold")
@@ -39,7 +38,7 @@ class ProvenanceTests(unittest.TestCase):
             model.load_state_dict(ck["state"])
             self.assertTrue(all(torch.isfinite(p).all() for p in model.parameters()))
 
-    def test_hatch_profile_draws(self):
+    def test_hatch_profile(self):
         self.assertEqual(tuple(cfg["clinical_features"]), FEATURES)
         data = dict(ids=list(range(80)), hatch=list(range(8))*10)
         result = draw_profiles(data)
