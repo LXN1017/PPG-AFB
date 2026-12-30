@@ -1,0 +1,70 @@
+{
+  "source": "Fig9a_histogram_aligned.xlsx",
+  "source_sha256": "8e5548444451bbe08551e9c6fbd40bff7f10f15972994f578aa39e68ab802277",
+  "indexing": "Figure display rows; no participant IDs or fold assignments",
+  "participants": 120,
+  "hours": 72,
+  "candidate": 8640,
+  "selected": 2982,
+  "selected_pct": 34.5,
+  "reduction_pct": 65.49,
+  "measurements_mean": 24.85,
+  "measurements_sd": 9.44,
+  "ecg_positive": 1251,
+  "captured": 795,
+  "captured_pct": 63.5,
+  "missed_cases": 2,
+  "missed_cases_pct": 1.67,
+  "transition_adjacent_positions": 1223,
+  "adjacent_pct": 14.16,
+  "fcn": {
+    "tp": 1165,
+    "fn": 86,
+    "fp": 80,
+    "tn": 7309,
+    "acc_pct": 98.08,
+    "sen_pct": 93.13,
+    "spe_pct": 98.92
+  },
+  "nsr_to_af": {
+    "events": 296,
+    "before_pct": 29.4,
+    "after_pct": 64.3,
+    "by_hour_0_to_3": [
+      99,
+      171,
+      196,
+      205
+    ],
+    "covered_3h_pct": 69.3
+  },
+  "af_to_nsr": {
+    "events": 295,
+    "before_pct": 65.2,
+    "after_pct": 17.7,
+    "by_hour_0_to_3": [
+      252,
+      253,
+      258,
+      265
+    ],
+    "covered_3h_pct": 89.8
+  },
+  "hatch": {
+    "0-2": {
+      "n": 42,
+      "mean": 17.31,
+      "sd": 5.95
+    },
+    "3-4": {
+      "n": 42,
+      "mean": 25.21,
+      "sd": 6.96
+    },
+    "5-6": {
+      "n": 36,
+      "mean": 33.22,
+      "sd": 8.0
+    }
+  }
+}

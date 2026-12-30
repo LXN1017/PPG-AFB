@@ -1,0 +1,2 @@
+Training dataset,Testing dataset,AF,NSR,TP,FN,FP,TN,ACC (%),SEN (%),SPE (%)
+Clinical Wristband,Clinical Wristband,1251,7389,1180,71,105,7284,97.96,94.32,98.58

@@ -1,0 +1,52 @@
+{
+  "split": "Reuse supplied test fold; next cyclic fold validation; remaining three folds training",
+  "fold_seeds": [
+    42,
+    43,
+    44,
+    45,
+    46
+  ],
+  "epochs": 200,
+  "early_stop_patience": 20,
+  "batch_size": 32,
+  "optimizer": "AdamW",
+  "learning_rate": 0.0002,
+  "weight_decay": 0.0001,
+  "clip_norm": 1.0,
+  "warmup_epochs": 10,
+  "lr_schedule": "linear warmup then cosine to zero",
+  "encoder_layers": 6,
+  "attention_heads": 8,
+  "d_model": 128,
+  "feedforward_dim": 512,
+  "dropout": 0.1,
+  "positional_encoding": "fixed sinusoidal",
+  "pooling": "final position",
+  "activation": "ReLU",
+  "output": "sigmoid",
+  "loss": "training-stratum-weighted MSE; kappa=Ntrain/(3*nstratum)",
+  "missing_embedding": "learned independently of AF and non-AF; initialized to mean of full-model state embeddings at start of joint training",
+  "clinical_features": ["hypertension", "age_ge_75", "copd", "prior_tia_or_stroke", "heart_failure"],
+  "policy": "Unit-strength clinical prior, nonnegative history and gap weights, mandatory first measurement. Soft training history and inputs, fixed threshold at inference.",
+  "threshold": 0.5,
+  "gamma": 0.02,
+  "sampling_cost": 0.1,
+  "random_seed_start": 2042,
+  "random_repetitions": 100,
+  "policy_initial_values": {
+    "bias": -0.6,
+    "w_history": 0.6,
+    "w_gap": 4.0
+  },
+  "adaptive_validation_score": "validation MSE + sampling_cost * mean(binary_mask)",
+  "unspecified_manuscript_choices": [
+    "dropout=0.1",
+    "10 warmup epochs",
+    "policy initialization",
+    "random baseline seed start",
+    "validation fold chosen cyclically"
+  ],
+  "bootstrap_replicates": 10000,
+  "statistics_seed": 20261109
+}
