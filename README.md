@@ -4,7 +4,7 @@ AF snapshot detection, 72-hour AF burden estimation and personalized PPG samplin
 
 ## Manuscript results and masks
 
-The manuscript results and Figure 9 masks are independent of the public checkpoints. Tables II–VIII come from the revised manuscript. The accompanying workbooks supply the paired estimates and sampling masks.
+Tables II–VIII come from the revised manuscript. The accompanying workbooks supply the paired estimates and sampling masks.
 
 | File | Contents |
 | --- | --- |
