@@ -78,8 +78,36 @@ class ProvenanceTests(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     Cohort(path)
 
+    def test_fig9_replay_weights(self):
+        from personalized_sampling.fig9_replay import (
+            DEFAULT_WEIGHTS, independent_stream, load_replay, replay,
+        )
+        model, meta = load_replay()
+        self.assertEqual(meta["purpose"], "post_hoc_worksheet_replay_only")
+        self.assertNotIn("model", meta)
+        with self.assertRaisesRegex(ValueError, "model and policy"):
+            load_pair(DEFAULT_WEIGHTS)
+        with self.assertRaisesRegex(ValueError, "post-hoc replay"):
+            load_replay(Path(__file__).resolve().parent / "archive/hatch_test/fold_1.pt")
+        x = (torch.arange(144).reshape(2, 72) % 3 == 0).float()
+        prior = torch.tensor([0.01, 0.75])
+        mask, probabilities, _, _ = replay(model, x, prior)
+        self.assertTrue(mask[:, 0].all())
+        self.assertTrue(torch.equal(mask.bool(), probabilities >= 0.5))
+        changed = replay(model, torch.where(mask.bool(), x, 1 - x), prior)
+        self.assertTrue(torch.equal(probabilities, changed[1]))
+        other = independent_stream(x.numpy(), prior.double().numpy(), model.bias.item(),
+                                   torch.nn.functional.softplus(model.raw).tolist(),
+                                   model.gamma, model.threshold)
+        self.assertTrue(torch.equal(mask.bool(), torch.as_tensor(other)))
+
+    def test_fig9_workbook_separate_from_predictions(self):
+        from personalized_sampling.check_workbook import check
+        with self.assertRaisesRegex(ValueError, "separate modes"):
+            check(archive=Path("."), workbook=Path("workbook.xlsx"))
+
     def test_exported_five_feature_models(self):
-        weights = Path(__file__).resolve().parent / "hatch_test"
+        weights = Path(__file__).resolve().parent / "archive" / "hatch_test"
         x = torch.zeros(2, 72, dtype=torch.long)
         c = torch.tensor([[1, 1, 0, 0, 0], [0, 0, 0, 1, 0]])
         with torch.inference_mode():

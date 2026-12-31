@@ -1,4 +1,4 @@
-"""Validate Fig. 9(a) masks or replay a separately identified prediction file."""
+"""Check public masks, replay Fig. 9 with the source workbook, or validate ID-based predictions."""
 
 import argparse
 import csv
@@ -78,13 +78,23 @@ def replay(public, records, weights):
     print(f"Fixed-threshold replay matches all {len(ids)} masks and predictions.")
 
 
-def check(path=None, full=None, *, archive=None, inputs=None, references=None, weights=None):
+def check(path=None, full=None, *, archive=None, inputs=None, references=None, weights=None,
+          workbook=None):
+    if workbook is not None:
+        if any(v is not None for v in (path, full, archive, inputs, references, weights)):
+            raise ValueError("Workbook replay and ID-based prediction checks are separate modes")
+        from personalized_sampling.fig9_replay import verify
+        print(json.dumps(verify(workbook), indent=2, allow_nan=False))
+        return
     if archive and path is not None:
         raise ValueError("Choose either --archive or --csv")
     if not archive and path is None:
         if any(arg is not None for arg in (full, inputs, references, weights)):
             raise ValueError("Display rows have no participant IDs. Choose --csv or --archive.")
+        from personalized_sampling.fig9_replay import load_replay
+        load_replay()
         check_display(ROOT / "fig9a_masks.csv")
+        print("Fig. 9 post-hoc policy loaded. Supply --workbook to replay the hourly decisions.")
         return
     if weights is not None and inputs is None:
         raise ValueError("--weights requires --inputs")
@@ -124,6 +134,7 @@ def check(path=None, full=None, *, archive=None, inputs=None, references=None, w
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--workbook", type=Path, help="Replay Fig. 9 with the local workbook and bundled post-hoc policy")
     mode.add_argument("--archive", type=Path, help="Check archived ID-based predictions and folds")
     mode.add_argument("--csv", type=Path, help="ID-based personalized_oof.csv from train_burden.py")
     parser.add_argument("--full", type=Path, help="Compare IDs and folds to a matching full_oof.csv")
@@ -131,11 +142,11 @@ if __name__ == "__main__":
     parser.add_argument("--inputs", type=Path, help="CSV with id, fold, five indicators and snapshot_72 or h01 to h72")
     parser.add_argument("--weights", type=Path, help="Training output directory with fold_N/personalized.pt")
     args = parser.parse_args()
-    if args.weights is not None:
+    if args.weights is not None or args.workbook is not None:
         import torch
         torch.set_num_threads(2)
     try:
         check(args.csv, args.full, archive=args.archive, inputs=args.inputs,
-              references=args.references, weights=args.weights)
+              references=args.references, weights=args.weights, workbook=args.workbook)
     except (OSError, ValueError, RuntimeError, KeyError) as exc:
         parser.error(str(exc))

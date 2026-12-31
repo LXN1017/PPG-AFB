@@ -12,7 +12,7 @@ from personalized_sampling.export_weights import load_pair
 
 @torch.inference_mode()
 def example(fold):
-    path = Path(__file__).resolve().parent / "hatch_test" / f"fold_{fold}.pt"
+    path = Path(__file__).resolve().parent / "archive" / "hatch_test" / f"fold_{fold}.pt"
     model, policy = load_pair(path)
     if policy.w_prior.shape != (5,):
         raise ValueError("Expected five clinical prior coefficients")

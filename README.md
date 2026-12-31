@@ -19,13 +19,16 @@ The workbook gives 2,982 selected hours out of 8,640 (24.85 ± 9.44 per particip
 
 Join the two burden files by their random `id` keys. The [file guide](analysis/results/burden/) covers verification with and without private references.
 
-## Model architectures and retrained weights
+## Model architectures and weights
 
 | Model | Architecture | Weights and training inputs |
 | --- | --- | --- |
 | AF snapshot detector | [FCN with 11 PRV features](snapshot/snapshot.py) | [Five FCN test checkpoints and folds](provenance/fcn_test/). |
 | Full-sampling burden estimator | [Eight-head Transformer](personalized_sampling/burden_architecture.py) | [Five checkpoints](full_sampling/weights/) retrained on full 72-hour snapshot sequences. |
-| Personalized sampling and burden estimation | [Five-feature policy and Transformer](personalized_sampling/burden_architecture.py) | [Five paired test checkpoints](provenance/hatch_test/). |
+| Figure 9 sampling | [Hourly sampling policy](personalized_sampling/burden_architecture.py) | [Post-hoc replay weights](personalized_sampling/fig9_posthoc_replay.pt) fitted to the Figure 9 workbook. |
+| Personalized burden estimation | [Five-feature policy and Transformer](personalized_sampling/burden_architecture.py) | [Archived paired test checkpoints](provenance/archive/hatch_test/) from five separate runs. |
+
+The [Figure 9 replay](provenance/README.md#figure-9-replay) checks agreement with the same workbook used to fit the sampling coefficients. It supplies no burden predictions or independent validation. The paired test checkpoints and FCN test weights have [separate sources](provenance/README.md#test-checkpoints).
 
 Retraining writes predictions and masks to a private output directory. The published metrics are never used in optimization or model selection.
 
@@ -43,9 +46,10 @@ python -m unittest discover -s snapshot
 python -m unittest provenance.test_assets
 ```
 
-With the corresponding source files available locally, verify the exported tables and masks. Add `--write` to update the exported files.
+The default mask check loads the replay weights and summarizes the public CSV. Full decision replay requires the private workbook with the recorded priors and FCN outputs. To run the replay and verify the exported files, use the following commands.
 
 ```sh
+python personalized_sampling/check_workbook.py --workbook /private/Fig9a_histogram_aligned.xlsx
 python analysis/manuscript_tables.py /private/main.tex
 python analysis/fig9_workbook.py /private/Fig9a_histogram_aligned.xlsx
 ```
@@ -65,7 +69,7 @@ python analysis/paired_statistics.py burden /private/run/repeated.csv full perso
 python analysis/compare_burden.py /private/run/repeated.csv
 ```
 
-The first command needs only `ids`, `fold`, `x` and `y`. The second trains the personalized model, ablations and non-adaptive comparators. Omitting `--full-weights` trains the full estimator from scratch. Use `--evaluate-only /private/run` with the original options and a fresh output path to replay the same split. The comparison command reports computed and published point estimates for available methods, and exits with status 1 for differences.
+The first command needs only `ids`, `fold`, `x` and `y`. The second trains the personalized model, ablations and non-adaptive comparators. Omitting `--full-weights` trains the full estimator from scratch. To replay the same split, replace `--full-weights /private/full` with `--evaluate-only /private/run` and choose a fresh output path. The comparison command reports computed and published point estimates for available methods, and exits with status 1 for differences.
 
 The matched ablations use the complete policy's observed fold-hour counts. Uniform and random sampling use the same total budget with counts balanced across participants. Only the random comparator repeats inference 100 times. The optional `--budget 2982` checks the total observed for the complete policy.
 

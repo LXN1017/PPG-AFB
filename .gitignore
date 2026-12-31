@@ -21,7 +21,8 @@ __pycache__/
 !/personalized_sampling/fig9a_masks.csv
 !/analysis/results/fig9_workbook.json
 !/analysis/results/reported/table_*.csv
-!/provenance/hatch_test/fold_[1-5].pt
+!/provenance/archive/hatch_test/fold_[1-5].pt
+!/personalized_sampling/fig9_posthoc_replay.pt
 !/analysis/results/burden/folds.csv
 !/analysis/results/burden/predictions.csv
 !/provenance/fcn_test/folds.csv
