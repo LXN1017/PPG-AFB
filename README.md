@@ -28,8 +28,6 @@ Join the two burden files by their random `id` keys. The [file guide](analysis/r
 | Personalized sampling | [Hourly sampling policy](personalized_sampling/burden_architecture.py) | [Training code](personalized_sampling/train_burden.py) jointly optimizes the sampling policy and the burden estimator. |
 | Personalized burden estimation | [Five-feature policy and Transformer](personalized_sampling/burden_architecture.py) | [Archived paired test checkpoints](provenance/archive/hatch_test/) from five separate runs. |
 
-The [Figure 9 replay file](personalized_sampling/fig9_posthoc_replay.pt) contains coefficients recovered from the workbook to check the recorded schedule. See [replay and checkpoint sources](provenance/README.md#figure-9-replay).
-
 ## Setup and verification
 
 Use Python 3.10+, NumPy 2+, SciPy, PyTorch 2.6+ and openpyxl 3.1+. Run from the repository root. The MATLAB acquisition and feature pipeline is described in the [snapshot guide](snapshot/README.md).
@@ -44,7 +42,7 @@ python -m unittest discover -s snapshot
 python -m unittest provenance.test_assets
 ```
 
-The default mask check loads the replay weights and summarizes the public CSV. Full decision replay requires the private workbook with the recorded priors and FCN outputs.
+The default mask check loads the [replay weights](provenance/README.md#figure-9-replay) and summarizes the public CSV. Full decision replay requires the private workbook with the recorded priors and FCN outputs.
 
 ```sh
 python personalized_sampling/check_workbook.py --workbook /private/Fig9a_histogram_aligned.xlsx

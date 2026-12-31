@@ -22,7 +22,7 @@ python personalized_sampling/fig9_replay.py verify --workbook /private/Fig9a_his
 
 ## Test checkpoints
 
-The [FCN test files](fcn_test/) use software-defined signals. The [archived paired checkpoints](archive/hatch_test/) use five indicators drawn uniformly from profiles consistent with each HATCH total. Use these files for software checks. They did not produce the published estimates or Figure 9 masks.
+The [FCN test files](fcn_test/) use software-defined signals. The [archived paired checkpoints](archive/hatch_test/) used fixed five-indicator test profiles sampled once to match HATCH totals. Training reads the saved `clinical_features` directly. Use these files for software checks. They did not produce the published estimates or Figure 9 masks.
 
 ## Burden estimates and folds
 

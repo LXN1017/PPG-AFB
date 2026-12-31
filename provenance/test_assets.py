@@ -8,8 +8,7 @@ import torch
 from personalized_sampling.burden_architecture import cfg
 from personalized_sampling.export_weights import load_pair
 from personalized_sampling.train_burden import Cohort
-from provenance import FEATURES, POINTS, SOURCE, feature_metadata
-from provenance.hatch_profiles import draw_profiles
+from provenance import FEATURES, SOURCE, feature_metadata
 from snapshot import snapshot as fcn
 
 
@@ -38,26 +37,22 @@ class ProvenanceTests(unittest.TestCase):
             model.load_state_dict(ck["state"])
             self.assertTrue(all(torch.isfinite(p).all() for p in model.parameters()))
 
-    def test_hatch_profile(self):
+    def test_saved_features_follow_id_order(self):
         self.assertEqual(tuple(cfg["clinical_features"]), FEATURES)
-        data = dict(ids=list(range(80)), hatch=list(range(8))*10)
-        result = draw_profiles(data)
-        self.assertNotIn("clinical_features", data)
-        self.assertEqual(result["feature_source"], SOURCE)
-        self.assertEqual(result["profile_seed"], 42)
-        self.assertEqual(result, draw_profiles(data))
-        reverse = draw_profiles({key: values[::-1] for key, values in data.items()})
-        self.assertEqual(result["clinical_features"], reverse["clinical_features"][::-1])
-        self.assertNotEqual(result["clinical_features"], draw_profiles(data, 43)["clinical_features"])
-        for bits, score in zip(result["clinical_features"], data["hatch"]):
-            self.assertEqual(len(bits), 5)
-            self.assertTrue(set(bits) <= {0, 1})
-            self.assertEqual(sum(b*w for b,w in zip(bits,POINTS)), score)
-        for score in (-1, .5, 8, None, True):
-            with self.assertRaises(ValueError):
-                draw_profiles(dict(ids=["a"], hatch=[score]))
-        with self.assertRaises(ValueError):
-            draw_profiles(result)
+        # Equal totals can correspond to different saved indicators.
+        data = dict(ids=["b", "a", "e", "d", "c"], x=[[0]*72]*5, y=[0.1]*5,
+                    fold=[2, 1, 5, 4, 3], hatch=[1, 1, 2, 2, 1],
+                    clinical_features=[[0,1,0,0,0], [1,0,0,0,0], [0,0,0,0,1],
+                                       [0,0,0,1,0], [0,0,1,0,0]],
+                    clinical_feature_names=list(FEATURES), feature_source=SOURCE, profile_seed=42)
+        with TemporaryDirectory() as tmp:
+            path = Path(tmp) / "saved.json"
+            path.write_text(json.dumps(data), encoding="utf-8")
+            cohort = Cohort(path)
+            self.assertEqual(cohort.c.tolist(), torch.eye(5).tolist())
+            self.assertEqual(cohort.folds.tolist(), [1, 2, 3, 4, 5])
+            self.assertEqual(cohort.feature_metadata, feature_metadata(data))
+            self.assertEqual(json.loads(path.read_text(encoding="utf-8")), data)
 
     def test_missing_or_misaligned_features(self):
         data = dict(ids=["a","b","c","d","e"], x=[[0]*72]*5, y=[0.1]*5,
@@ -67,12 +62,16 @@ class ProvenanceTests(unittest.TestCase):
             path.write_text(json.dumps(data), encoding="utf-8")
             with self.assertRaisesRegex(ValueError, "requires five"):
                 Cohort(path)
-            profiles = draw_profiles(data)
+            profiles = dict(data, clinical_features=[[0,0,0,0,0], [1,0,0,0,0],
+                                                     [0,0,0,1,0], [0,1,0,0,1],
+                                                     [0,0,0,1,1]])
             path.write_text(json.dumps(profiles), encoding="utf-8")
             cohort = Cohort(path)
             self.assertEqual(cohort.c.shape, (5, 5))
             self.assertEqual(cohort.hatch.tolist(), data["hatch"])
             for invalid in (dict(profiles, hatch=[0]*5),
+                            dict(profiles, clinical_features=[[0,0,0,0,2]]*5),
+                            dict(profiles, clinical_features=profiles["clinical_features"][:-1]),
                             dict(profiles, clinical_feature_names=list(reversed(FEATURES)))):
                 path.write_text(json.dumps(invalid), encoding="utf-8")
                 with self.assertRaises(ValueError):
