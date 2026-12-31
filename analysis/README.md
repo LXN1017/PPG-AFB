@@ -1,9 +1,7 @@
 # Participant-paired statistical analysis
 
-Section IV-C uses pooled held-out predictions and participant-level inference.
 The personalized policy returns a single prediction and a single integer
-measurement count for each participant. Only the random comparator in
-Section IV-L uses 100 repetitions.
+measurement count for each participant.
 
 Use Python 3.10+ and NumPy 2+, SciPy and PyTorch 2.6+ in a suitable environment. Run from this
 directory.
@@ -15,7 +13,7 @@ python -m unittest -v
 
 The command prints aggregate JSON. Use `--output path.json` to save the report.
 Undefined quantities appear as JSON `null`. No participant identifiers appear
-in the report. Unit tests check the formulas against known values. Release checks compare mask totals and published table entries.
+in the report.
 
 ## Analyze a training run
 
@@ -41,7 +39,7 @@ python paired_statistics.py burden run/repeated.csv personalized_single --label 
 With the training option `--comparisons`, the two matched-budget ablations
 in Table VII and the two non-adaptive comparators in Table VIII are separate
 comparisons. `--matched-budget` checks each total against the specified budget.
-It never modifies the selected measurements. Use the actual budget for a new run.
+Use the actual budget for a new run.
 
 ```sh
 python paired_statistics.py burden run/repeated.csv personalized static_matched dynamic_matched --label reference --egr personalized:full:selected --egr static_matched:full:static_matched_count --egr dynamic_matched:full:dynamic_matched_count --matched-budget 2982 --family matched_ablations
@@ -64,16 +62,14 @@ python paired_statistics.py burden /path/to/references.csv full personalized --a
 The `--archive-dir` flag pairs `full_sampling/full_oof.csv` and
 `personalized_sampling/workbook_personalized.csv` from a separate private directory by participant ID, verifies
 the folds, and counts the selected hours in the accompanying masks.
-The output source is `archived_prediction_pair`. Figure display order is not a
-participant ID. The command uses the masks stored alongside those predictions.
+The output source is `archived_prediction_pair`. The command uses the masks stored alongside those predictions.
 
 ## Prepare the input
 
 Use UTF-8 CSV with a header. Each method has its own prediction column and all
 methods in a comparison must cover the same held-out observations. Pair records
 by their keys before running the script. Confirm that labels, folds and endpoints
-agree before merging. Use ground truth from the reference assessment. An aggregate
-confusion matrix or published error summary cannot support paired inference.
+agree before merging. Use ground truth from the reference assessment.
 
 | Task | Required columns | Rules |
 |---|---|---|
@@ -85,13 +81,12 @@ first method after the CSV path is the **comparison reference**, distinct from
 ground truth. An optional `fold` column must assign each participant to a single
 test fold. Supply it to check the number of folds. It is required for
 `--average fold-macro`. Check that the cohort and number of folds match the
-analysis you intend to run. The script cannot detect leakage during training.
+analysis you intend to run.
 
 ## One comparison family per call
 
 Use the column names in your CSV file. Include all planned comparators
-for a family in one call. The `--family` option labels that call. Different
-calls never pool their p values. Supplying one method by itself gives descriptive
+for a family in one call. The `--family` option labels that call. Supplying one method by itself gives descriptive
 results only.
 
 ```sh

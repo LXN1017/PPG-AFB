@@ -2,7 +2,7 @@
 
 The fit command recovers replay coefficients from recorded workbook values.
 The verify command uses recorded priors and the FCN stream to replay decisions.
-Neither command trains the study model. See train_burden.py for joint training.
+See train_burden.py for joint training.
 """
 import argparse
 import csv
@@ -74,7 +74,7 @@ def fit(workbook):
     err = float(np.max(np.abs(design @ coefficients - logit)))
     require(err < 1e-9 and (coefficients[1:] > 0).all(), "Logits do not fit the policy")
 
-    # Recover two unordered sets of coefficients, without assigning clinical names.
+    # Recover two unordered sets of coefficients.
     score = sheet[:,0,11]
     logits = prior_logits(sheet[:,0,12]).round(9)
     def group(k):
@@ -104,8 +104,7 @@ def fit(workbook):
 
 
 def inputs(workbook):
-    # Read just the fixed per-row priors and the FCN stream. No ECG, stored
-    # masks, predicted scores, smoothed histories or gaps are used here.
+    # Read the fixed per-row priors and the FCN stream.
     wb = openpyxl.load_workbook(workbook, read_only=True, data_only=True)
     try:
         def ordered(tab, last):
@@ -135,8 +134,7 @@ def replay(policy, x, u):
 
 @torch.no_grad()
 def check_anonymous_slots(policy, x, u, scores, result):
-    # Test ALL within-point permutations of the coefficients. Match only
-    # fixed score and prior, never a target decision. Discard all temporary codes.
+    # Test within-point permutations of the coefficients.
     static = policy.w_prior.tolist()
     target = prior_logits(u.double().numpy())
     verified = 0
@@ -179,7 +177,7 @@ def independent_stream(x, u, bias, weights, gamma, threshold):
 
 @torch.no_grad()
 def load_replay(checkpoint=DEFAULT_WEIGHTS):
-    """Load only the schedule replay. Paired training files use a different loader."""
+    """Load the schedule replay. Paired training files use a different loader."""
     meta = torch.load(checkpoint, map_location="cpu", weights_only=True)
     require(isinstance(meta, dict) and meta.get("purpose") == PURPOSE
             and "model" not in meta, "Expected a Fig. 9 post-hoc replay file")
@@ -212,7 +210,6 @@ def verify(workbook, checkpoint=DEFAULT_WEIGHTS):
     require(np.array_equal(online,m), "Independent streaming check failed")
     number = check_anonymous_slots(model,x,u,scores,result)
 
-    # Only now read evaluation targets. No per-row evaluation records are saved.
     sheet = hourly(workbook)
     folder = ROOT
     with (folder/"personalized_sampling"/"fig9a_masks.csv").open(

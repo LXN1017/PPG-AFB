@@ -1,4 +1,4 @@
-"""Synchronize manuscript reference tables without treating them as predictions."""
+"""Synchronize manuscript reference tables."""
 import argparse
 import csv
 import io
@@ -6,7 +6,7 @@ from pathlib import Path
 import re
 
 OUTPUT = Path(__file__).resolve().parent / "results" / "reported"
-# Keyed by the LaTeX label, never by page or source line number.
+# Keyed by the LaTeX label.
 SCHEMAS = {
     "performance_metrics": ("II", 7, "method tp fn fp tn sen_pct spe_pct ppv_pct npv_pct acc_pct latency_ms holm_p"),
     "ablaiton_sqi": ("III", 5, "method segments_af_nsr sen_pct spe_pct ppv_pct npv_pct acc_pct"),
@@ -70,7 +70,7 @@ def extract(tex):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("tex", type=Path)
-    parser.add_argument("--write", action="store_true", help="Update reported tables only")
+    parser.add_argument("--write", action="store_true", help="Update reported tables")
     args = parser.parse_args()
     results = list(extract(args.tex.read_text(encoding="utf-8-sig")))
     for name, content in results:

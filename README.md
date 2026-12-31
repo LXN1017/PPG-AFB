@@ -4,15 +4,15 @@ AF snapshot detection, 72-hour AF burden estimation and personalized PPG samplin
 
 ## Manuscript results and masks
 
-Tables II–VIII come from the revised manuscript. The accompanying workbooks supply the paired estimates and sampling masks.
+Tables II–VIII come from the revised manuscript.
 
 | File | Contents |
 | --- | --- |
 | [Manuscript tables](analysis/results/reported/) | Tables II–VIII in CSV format. |
 | [Burden test folds](analysis/results/burden/folds.csv) | Five test folds derived from workbook order and burden strata, 24 rows per fold. [Source and verification limits](provenance/README.md#burden-estimates-and-folds). |
-| [Burden estimates](analysis/results/burden/predictions.csv) | Paired full and personalized estimates from the author-supplied results workbook, expressed as fractions. |
+| [Burden estimates](analysis/results/burden/predictions.csv) | Paired full and personalized estimates from the results workbook, expressed as fractions. |
 | [Figure 9(a) masks](personalized_sampling/fig9a_masks.csv) | 120 display rows. The 72 bits in `selected_72` run from hour 1 to hour 72. A 1 denotes a selected measurement. Read this column as text. |
-| [Workbook summary](analysis/results/fig9_workbook.json) | Measurement counts, ECG-positive coverage, FCN counts and rhythm-transition statistics computed from the supplied workbook. |
+| [Workbook summary](analysis/results/fig9_workbook.json) | Measurement counts, ECG-positive coverage, FCN counts and rhythm-transition statistics. |
 | [Statistical methods](analysis/README.md) | Paired tests, confidence intervals, agreement, calibration and efficiency. |
 
 The workbook gives 2,982 selected hours out of 8,640 (24.85 ± 9.44 per participant) and 795 of 1,251 ECG-positive hours covered. Display row numbers preserve figure order and have no participant or fold mapping.
@@ -28,9 +28,7 @@ Join the two burden files by their random `id` keys. The [file guide](analysis/r
 | Personalized sampling | [Hourly sampling policy](personalized_sampling/burden_architecture.py) | [Training code](personalized_sampling/train_burden.py) jointly optimizes the sampling policy and the burden estimator. |
 | Personalized burden estimation | [Five-feature policy and Transformer](personalized_sampling/burden_architecture.py) | [Archived paired test checkpoints](provenance/archive/hatch_test/) from five separate runs. |
 
-The authors report that they trained the sampling policy used for Figure 9. The separate [Figure 9 replay file](personalized_sampling/fig9_posthoc_replay.pt) contains coefficients recovered from the workbook to check the recorded schedule. See [replay and checkpoint sources](provenance/README.md#figure-9-replay).
-
-Retraining writes predictions and masks to a private output directory. The published metrics are never used in optimization or model selection.
+The [Figure 9 replay file](personalized_sampling/fig9_posthoc_replay.pt) contains coefficients recovered from the workbook to check the recorded schedule. See [replay and checkpoint sources](provenance/README.md#figure-9-replay).
 
 ## Setup and verification
 
@@ -46,7 +44,7 @@ python -m unittest discover -s snapshot
 python -m unittest provenance.test_assets
 ```
 
-The default mask check loads the replay weights and summarizes the public CSV. Full decision replay requires the private workbook with the recorded priors and FCN outputs. To run the replay and verify the exported files, use the following commands.
+The default mask check loads the replay weights and summarizes the public CSV. Full decision replay requires the private workbook with the recorded priors and FCN outputs.
 
 ```sh
 python personalized_sampling/check_workbook.py --workbook /private/Fig9a_histogram_aligned.xlsx
@@ -81,9 +79,9 @@ python analysis/sensitivity.py --ecg-input /private/ecg.json --models /private/r
 
 ## Five-feature training and weights
 
-The clinical input order is hypertension, age ≥75, COPD, prior TIA or stroke, and heart failure. The policy learns five independent coefficients and a bias. Only the five binary indicators enter the prior. The HATCH total (weights 1, 1, 1, 2, 2) is used for stratified reporting and to check consistency when both fields are supplied.
+The clinical input order is hypertension, age ≥75, COPD, prior TIA or stroke, and heart failure. The policy learns five independent coefficients and a bias. The HATCH total (weights 1, 1, 1, 2, 2) is used for stratified reporting and to check consistency when both fields are supplied.
 
-The [full-sampling weights](full_sampling/weights/) are five retrained Transformer state dictionaries. To export tensors from the private runs above, use the following commands.
+To export tensors from the private runs above, use the following commands.
 
 ```sh
 python personalized_sampling/export_weights.py /private/full /private/new_full_weights full

@@ -73,7 +73,7 @@ class ReleaseTest(unittest.TestCase):
         for col in ("mae_ci95", "rmse_ci95", "pcc", "snapshots", "egr"):
             self.assertEqual(vii[1][col], viii[0][col])
 
-    def test_differences_reported_without_replacing_predictions(self):
+    def test_differences_reported(self):
         data = "id,fold,reference,full,personalized,selected\n" + "".join(
             f"t{i},{i%5+1},{i/120},{i/120},{(i+1)/120},12\n" for i in range(120))
         comparisons = compare(StringIO(data))

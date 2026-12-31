@@ -43,7 +43,6 @@ def read_inputs(public, inputs):
         if any(value not in ("0", "1") for value in clinical):
             raise ValueError("Expected five binary clinical features")
         records[src["id"]] = (list(map(int, snapshots(src))), list(map(int, clinical)))
-    print("Validated input IDs, folds, clinical indicators and hourly snapshots.")
     return records
 
 
@@ -75,7 +74,6 @@ def replay(public, records, weights):
             delta = np.abs(model(x, selected).numpy() - saved)
             if not np.all(delta <= 2e-6):
                 raise ValueError(f"Fold {fold}: predicted burdens differ (max error {delta.max():.3g})")
-    print(f"Fixed-threshold replay matches all {len(ids)} masks and predictions.")
 
 
 def check(path=None, full=None, *, archive=None, inputs=None, references=None, weights=None,
@@ -120,7 +118,6 @@ def check(path=None, full=None, *, archive=None, inputs=None, references=None, w
         column = columns.pop()
         full_rows = aligned(full, public, "fold", column)
         fraction(full_rows, column)
-        print("Full and personalized records have matching IDs and folds.")
     summarize(r["selected_72"] for r in public.values())
     if inputs is not None:
         records = read_inputs(public, inputs)

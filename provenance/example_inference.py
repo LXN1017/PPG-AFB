@@ -43,4 +43,3 @@ if __name__ == "__main__":
     torch.set_num_threads(2)
     fold = parser.parse_args().fold
     example(fold)
-    print(f"Fold {fold}: five-feature policy and burden estimator verified.")

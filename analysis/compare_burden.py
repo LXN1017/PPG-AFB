@@ -1,4 +1,4 @@
-"""Check burden point estimates against Tables V–VIII, without modifying predictions."""
+"""Check burden point estimates against Tables V–VIII."""
 import argparse
 import csv
 from pathlib import Path

@@ -149,7 +149,7 @@ def summarize(path):
 def main():
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("workbook", type=Path)
-    ap.add_argument("--write", action="store_true", help="Export the validated masks and workbook summary")
+    ap.add_argument("--write", action="store_true", help="Export the masks and workbook summary")
     args = ap.parse_args()
     text, stats = summarize(args.workbook)
     for path, data in [(MASK, text), (RESULT, stats)]:

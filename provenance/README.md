@@ -2,7 +2,7 @@
 
 ## Figure 9 replay
 
-**Original experiment.** The authors report that they trained the sampling policy used for Figure 9. The [training script](../personalized_sampling/train_burden.py) jointly updates the sampling policy and the Transformer and saves a paired checkpoint for each fold.
+The [training script](../personalized_sampling/train_burden.py) jointly updates the sampling policy and the Transformer and saves a paired checkpoint for each fold.
 
 **Public replay file.** The [replay script](../personalized_sampling/fig9_replay.py) can reconstruct [fig9_posthoc_replay.pt](../personalized_sampling/fig9_posthoc_replay.pt) from the workbook. Its `fit` command solves for the decision coefficients using recorded logits, smoothed histories and measurement gaps. It derives the anonymous prior coefficients from HATCH totals and recorded priors. The file contains one policy without a Transformer or training-fold assignments.
 
@@ -22,11 +22,11 @@ python personalized_sampling/fig9_replay.py verify --workbook /private/Fig9a_his
 
 ## Test checkpoints
 
-The [FCN test files](fcn_test/) use software-defined signals. The [archived paired checkpoints](archive/hatch_test/) use five indicators drawn uniformly from profiles consistent with each HATCH total. Their training inputs differ from the original clinical records. Use these files for software checks. They did not produce the published estimates or Figure 9 masks.
+The [FCN test files](fcn_test/) use software-defined signals. The [archived paired checkpoints](archive/hatch_test/) use five indicators drawn uniformly from profiles consistent with each HATCH total. Use these files for software checks. They did not produce the published estimates or Figure 9 masks.
 
 ## Burden estimates and folds
 
-The [estimates](../analysis/results/burden/) come from the supplied workbook. The fold assignments follow workbook order and burden strata. The original out-of-fold status remains unverified.
+The [estimates](../analysis/results/burden/) come from the workbook. The fold assignments follow workbook order and burden strata. The original out-of-fold status remains unverified.
 
 ## Verification
 
