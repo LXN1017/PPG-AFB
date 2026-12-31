@@ -26,4 +26,5 @@ __pycache__/
 !/analysis/results/burden/folds.csv
 !/analysis/results/burden/predictions.csv
 !/provenance/fcn_test/folds.csv
+!/provenance/fcn_test/manifest.json
 !/provenance/fcn_test/fold_[1-5].pt

@@ -1,0 +1,11 @@
+{
+  "signal_source": "software-defined signals",
+  "folds_sha256": "9ec37ff2983783ef9f64a2dea99f265f62f62446937fe4d15ae15eacd2685c95",
+  "checkpoints_sha256": {
+    "fold_1.pt": "a40fee5ad8a515917924d0b2d45de88e6f6c335e73b00b78686f97de42644e65",
+    "fold_2.pt": "b6584ac452e66a827152c5a22255a4dc5e0a111fc8b66ebaa79f4a6f18cbbec8",
+    "fold_3.pt": "f065cd8f0834e52c08ac3fc9bcf111a3fe46b039ccc956a5ebf6d1f92b6d2f22",
+    "fold_4.pt": "d596ef50d84e7cca3d1213e34305508ff64d2c2b76b4c2c4e776db9d3040009b",
+    "fold_5.pt": "fd488d79360d4c448112cbd3bdef915096b3889a20373a8c269d1d9813423902"
+  }
+}

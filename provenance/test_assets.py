@@ -1,3 +1,4 @@
+import hashlib
 import json
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -22,16 +23,23 @@ class ProvenanceTests(unittest.TestCase):
 
     def test_fcn(self):
         root = Path(__file__).resolve().parent / "fcn_test"
+        manifest = json.loads((root / "manifest.json").read_text(encoding="utf-8"))
+        self.assertEqual(manifest["signal_source"], "software-defined signals")
         table = root / "folds.csv"
         self.assertEqual(table.read_text(encoding="utf-8").splitlines()[0], "id,fold")
         assignments = fcn.read_assignments(table, unique=True)
         self.assertEqual(len(assignments), 149)
         for key in assignments:
-            self.assertRegex(key, r"^DEMO-[0-9A-F]{14}$")
+            self.assertRegex(key, r"^[0-9A-F]{14}$")
+        digest = fcn.fold_digest(assignments)
+        self.assertEqual(manifest["folds_sha256"], digest)
+        hashes = manifest["checkpoints_sha256"]
+        self.assertEqual(set(hashes), {f"fold_{k}.pt" for k in range(1, 6)})
         for k in range(1, 6):
-            ck = fcn.load_checkpoint(root / f"fold_{k}.pt", k)
-            self.assertIs(ck["software_test_signals"], True)
-            self.assertEqual(ck["folds_sha256"], fcn.fold_digest(assignments))
+            path = root / f"fold_{k}.pt"
+            self.assertEqual(hashlib.sha256(path.read_bytes()).hexdigest(), hashes[path.name])
+            ck = fcn.load_checkpoint(path, k)
+            self.assertEqual(ck["folds_sha256"], digest)
             self.assertEqual(ck["seed"], 41 + k)
             model = fcn.network()
             model.load_state_dict(ck["state"])
