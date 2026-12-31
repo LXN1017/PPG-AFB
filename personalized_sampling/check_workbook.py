@@ -94,7 +94,7 @@ def check(path=None, full=None, *, archive=None, inputs=None, references=None, w
         from personalized_sampling.fig9_replay import load_replay
         load_replay()
         check_display(ROOT / "fig9a_masks.csv")
-        print("Fig. 9 post-hoc policy loaded. Supply --workbook to replay the hourly decisions.")
+        print("Fig. 9 replay file loaded. Supply --workbook to replay the hourly decisions.")
         return
     if weights is not None and inputs is None:
         raise ValueError("--weights requires --inputs")
@@ -134,7 +134,7 @@ def check(path=None, full=None, *, archive=None, inputs=None, references=None, w
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     mode = parser.add_mutually_exclusive_group()
-    mode.add_argument("--workbook", type=Path, help="Replay Fig. 9 with the local workbook and bundled post-hoc policy")
+    mode.add_argument("--workbook", type=Path, help="Check the Fig. 9 schedule using the local workbook and bundled replay file")
     mode.add_argument("--archive", type=Path, help="Check archived ID-based predictions and folds")
     mode.add_argument("--csv", type=Path, help="ID-based personalized_oof.csv from train_burden.py")
     parser.add_argument("--full", type=Path, help="Compare IDs and folds to a matching full_oof.csv")

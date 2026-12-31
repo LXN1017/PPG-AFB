@@ -2,7 +2,11 @@
 
 ## Figure 9 replay
 
-The [default sampling weights](../personalized_sampling/fig9_posthoc_replay.pt) are a **post-hoc fit** to recorded logits, smoothed histories and measurement gaps in the Figure 9 workbook. Their purpose is to check the schedule in that workbook. The file contains one policy, with no Transformer or training-fold assignments.
+**Original experiment.** The authors report that they trained the sampling policy used for Figure 9. The [training script](../personalized_sampling/train_burden.py) jointly updates the sampling policy and the Transformer and saves a paired checkpoint for each fold.
+
+**Public replay file.** The [replay script](../personalized_sampling/fig9_replay.py) can reconstruct [fig9_posthoc_replay.pt](../personalized_sampling/fig9_posthoc_replay.pt) from the workbook. Its `fit` command solves for the decision coefficients using recorded logits, smoothed histories and measurement gaps. It derives the anonymous prior coefficients from HATCH totals and recorded priors. The file contains one policy without a Transformer or training-fold assignments.
+
+The `verify` command checks the schedule against the same workbook. This check provides no burden predictions or independent validation of the trained model.
 
 After the mandatory first measurement, the score is −3.8 + 100 × smoothed history + 18 × gap / 72. The replay uses the recorded prior for each display row and updates history only after a selected measurement. It compares the decisions with the released masks before computing coverage and transition statistics. Flipping the unmeasured FCN values checks that they have no effect.
 

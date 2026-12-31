@@ -25,10 +25,10 @@ Join the two burden files by their random `id` keys. The [file guide](analysis/r
 | --- | --- | --- |
 | AF snapshot detector | [FCN with 11 PRV features](snapshot/snapshot.py) | [Five FCN test checkpoints and folds](provenance/fcn_test/). |
 | Full-sampling burden estimator | [Eight-head Transformer](personalized_sampling/burden_architecture.py) | [Five checkpoints](full_sampling/weights/) retrained on full 72-hour snapshot sequences. |
-| Figure 9 sampling | [Hourly sampling policy](personalized_sampling/burden_architecture.py) | [Post-hoc replay weights](personalized_sampling/fig9_posthoc_replay.pt) fitted to the Figure 9 workbook. |
+| Personalized sampling | [Hourly sampling policy](personalized_sampling/burden_architecture.py) | [Training code](personalized_sampling/train_burden.py) jointly optimizes the sampling policy and the burden estimator. |
 | Personalized burden estimation | [Five-feature policy and Transformer](personalized_sampling/burden_architecture.py) | [Archived paired test checkpoints](provenance/archive/hatch_test/) from five separate runs. |
 
-The [Figure 9 replay](provenance/README.md#figure-9-replay) checks agreement with the same workbook used to fit the sampling coefficients. It supplies no burden predictions or independent validation. The paired test checkpoints and FCN test weights have [separate sources](provenance/README.md#test-checkpoints).
+The authors report that they trained the sampling policy used for Figure 9. The separate [Figure 9 replay file](personalized_sampling/fig9_posthoc_replay.pt) contains coefficients recovered from the workbook to check the recorded schedule. See [replay and checkpoint sources](provenance/README.md#figure-9-replay).
 
 Retraining writes predictions and masks to a private output directory. The published metrics are never used in optimization or model selection.
 

@@ -1,9 +1,8 @@
-"""Post-hoc replay of the schedule in Fig9a_histogram_aligned.xlsx.
+"""Check the Figure 9 schedule with a separate replay policy.
 
-Fit uses the recorded logits and states. Replay uses the worksheet's fixed
-prior and FCN stream, with the current repository's causal sampling function.
-The anonymous five-bit construction is only an algebraic consistency check.
-No patient feature reconstruction, model training, or burden prediction.
+The fit command recovers replay coefficients from recorded workbook values.
+The verify command uses recorded priors and the FCN stream to replay decisions.
+Neither command trains the study model. See train_burden.py for joint training.
 """
 import argparse
 import csv
@@ -280,7 +279,7 @@ def main():
         payload = fit(args.workbook)
         with args.weights.open("xb") as f:
             torch.save(payload, f)
-        print("Saved post-hoc replay parameters. Run verify with the same --weights path.")
+        print("Saved workbook replay parameters. Run verify with the same --weights path.")
     else:
         report = verify(args.workbook, args.weights or DEFAULT_WEIGHTS)
         print(json.dumps(report, indent=2, allow_nan=False))
